@@ -43,17 +43,31 @@ jobs:
           ref: dev
           path: preview
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Assemble site
+        env:
+          PRODUCTION_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
+          PREVIEW_API_URL: ${{ vars.JLPT_PREVIEW_API_URL }}
         run: |
-          mkdir -p _site
-          for asset in index.html bank-data.js question-bank-notice.txt; do
-            if [ -f "production/$asset" ]; then cp "production/$asset" _site/; fi
-          done
+          assemble() {
+            local source="$1" destination="$2" api_url="$3"
+            mkdir -p "$destination"
+            if [ -f "$source/package-lock.json" ]; then
+              (cd "$source" && npm ci && VITE_JLPT_API_URL="$api_url" npm run build)
+              cp -R "$source/dist/." "$destination/"
+            else
+              cp "$source/index.html" "$destination/"
+              for asset in bank-data.js question-bank-notice.txt; do
+                if [ -f "$source/$asset" ]; then cp "$source/$asset" "$destination/"; fi
+              done
+            fi
+          }
+
+          assemble production _site "$PRODUCTION_API_URL"
           if [ -d preview ]; then
-            mkdir -p _site/dev
-            for asset in index.html bank-data.js question-bank-notice.txt; do
-              if [ -f "preview/$asset" ]; then cp "preview/$asset" _site/dev/; fi
-            done
+            assemble preview _site/dev "$PREVIEW_API_URL"
           fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
