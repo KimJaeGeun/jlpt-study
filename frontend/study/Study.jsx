@@ -1,6 +1,6 @@
 import { Button, Panel, SelectionButtons, ValueList } from "../components.jsx";
 import { labels, levels, questionsById } from "./bank.js";
-import { batchInfo, onCurrentDay, previousDay, reviewPool } from "./model.js";
+import { batchInfo, onCurrentDay, previousDay, questionForProfile, reviewPool } from "./model.js";
 import { Question } from "./Question.jsx";
 
 const studyTabs = [
@@ -12,7 +12,7 @@ const studyLevels = levels.map(level => [level, level]);
 export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAccuracy }) {
   const current = onCurrentDay(profile);
   const { view, level, checked, today, solved, correct, accuracyBase, exam } = current;
-  const question = questionsById.get(current.questionId);
+  const question = questionForProfile(questionsById.get(current.questionId), current);
   const attempts = solved - accuracyBase[0];
   const accuracy = attempts ? Math.round((correct - accuracyBase[1]) / attempts * 100) + "%" : "-";
   const mistakeCount = reviewPool(current).length;

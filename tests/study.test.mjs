@@ -1,10 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bank, loadQuestionBank, questionsById } from '../frontend/study/bank.js';
-import { batchInfo, changePosition, restoreProfile, submitAnswer, reviewPool } from '../frontend/study/model.js';
-import { choiceMeaning, choiceMeaningInfo } from '../frontend/study/meanings.js';
+import { batchInfo, changePosition, questionForProfile, restoreProfile, submitAnswer, reviewPool } from '../frontend/study/model.js';
+import { choiceMeaning, choiceMeaningInfo, plain } from '../frontend/study/meanings.js';
 import { questionPrompt } from '../frontend/study/question-prompt.js';
 await loadQuestionBank();
+
+test('kanji-reading choices share the full visible hiragana ending', () => {
+  let matching = 0;
+  for (const questions of Object.values(bank.vocab)) {
+    for (const question of questions) {
+      const word = plain(question.w);
+      const ending = word.match(/[\p{Script=Hiragana}]+$/u)?.[0];
+      if (!question.readingTest || !ending || !/\p{Script=Han}/u.test(word)) continue;
+      assert.ok(question.a.length >= 4, question.id);
+      assert.equal(new Set(question.a).size, question.a.length, question.id);
+      assert.ok(question.a.every(choice => choice.endsWith(ending)), question.id);
+      assert.equal(question.a[question.c], question.r, question.id);
+      matching++;
+    }
+  }
+  assert.equal(matching, 911);
+});
+
+test('saved graded reading keeps its original choices and a retry uses the new choices', () => {
+  const question = questionsById.get('N5:vocab:474');
+  const selected = question.legacyReadingChoices.findIndex((choice, index) => choice !== question.a[index]);
+  const profile = changePosition(restoreProfile(null), 'vocab', 'N5');
+  const batch = batchInfo(profile).batch;
+  const sequence = [question.index, ...batch.sequence.filter(index => index !== question.index)];
+  const saved = { ...profile, questionId: question.id, idx: question.index, order: [2, 0, 3, 1],
+    selected, checked: true, solved: 1, today: 1,
+    readingChoicesVersion: undefined, batches: { 'N5:vocab': { ...batch, sequence, done: 1 } } };
+  const restored = restoreProfile(JSON.parse(JSON.stringify(saved)));
+  const historical = questionForProfile(question, restored);
+  assert.deepEqual(restored.order, saved.order);
+  assert.equal(restored.selected, selected);
+  assert.equal(historical.a[selected], question.legacyReadingChoices[selected]);
+  assert.match(choiceMeaning(historical, selected), /올바른 읽기가 아님/);
+  assert.equal(batchInfo(restored).batch.done, 1);
+
+  const retry = changePosition(restored, 'vocab', 'N5', 'retry');
+  assert.equal(questionForProfile(question, retry), question);
+  assert.ok(retry.order.every(index => question.a[index].endsWith('い')));
+  const graded = submitAnswer({ ...retry, selected }, question);
+  const reloaded = restoreProfile(JSON.parse(JSON.stringify(graded)));
+  assert.equal(questionForProfile(question, reloaded), question);
+  assert.equal(batchInfo(reloaded).batch.done, 1);
+  assert.equal(reloaded.correct, 0);
+  assert.match(choiceMeaning(question, selected), /올바른 읽기가 아님/);
+
+  const pending = restoreProfile({ ...saved, checked: false });
+  assert.equal(pending.selected, -1);
+  assert.equal(questionForProfile(question, pending), question);
+});
 
 test('introductory study and review use Korean instructions and preserve Japanese reading questions', () => {
   for (const level of ['N5', 'N4', 'N3']) {
