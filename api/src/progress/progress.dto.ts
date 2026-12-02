@@ -37,9 +37,17 @@ export interface ProgressRevisionDto {
   revision: number;
 }
 
-export function parseUsername(value: string): string | null {
-  const username = value.trim().normalize("NFC");
-  return /^[\p{L}\p{N}_. -]{1,32}$/u.test(username) ? username : null;
+function validBatches(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length <= 15 && entries.every(([key, raw]) => {
+    if (!/^N[1-5]:(vocab|grammar|reading)$/.test(key) || !raw || typeof raw !== "object") return false;
+    const { sequence, cycle, set, done } = raw as Record<string, unknown>;
+    const total = key.endsWith(":vocab") ? 1000 : 500;
+    return Array.isArray(sequence) && sequence.length === total && new Set(sequence).size === total && sequence.every(i => count(i, total - 1)) &&
+      count(cycle) && cycle >= 1 && count(set, total / 100 - 1) && count(done, 100);
+  });
 }
 
 export function isSaveProgress(value: unknown): value is SaveProgressDto {
@@ -48,7 +56,7 @@ export function isSaveProgress(value: unknown): value is SaveProgressDto {
   return count(revision) && Boolean(state &&
     count(state.solved) && count(state.correct, state.solved) &&
     count(state.today, state.solved) && /^\d{4}-\d{2}-\d{2}$/.test(state.day) &&
-    validQuestionIds(state.wrong) &&
+    validQuestionIds(state.wrong) && validBatches(state.batches) &&
     (state.solvedIds === undefined || validQuestionIds(state.solvedIds)) &&
     levels.includes(state.level) && tabs.includes(state.tab) && modes.includes(state.mode) &&
     (state.idx === -1 || count(state.idx, 2000)) &&

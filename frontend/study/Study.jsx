@@ -1,6 +1,6 @@
 import { Button, Panel, SelectionButtons, ValueList } from "../components.jsx";
-import { bank, labels, levels, questionsById } from "./bank.js";
-import { hasBit, onCurrentDay, previousDay, readBits, reviewPool } from "./model.js";
+import { labels, levels, questionsById } from "./bank.js";
+import { batchInfo, onCurrentDay, previousDay, reviewPool } from "./model.js";
 import { Question } from "./Question.jsx";
 
 const studyTabs = [
@@ -17,10 +17,10 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
   const accuracy = attempts ? Math.round((correct - accuracyBase[1]) / attempts * 100) + "%" : "-";
   const mistakeCount = reviewPool(current).length;
   const streak = [current.day, previousDay(current.day)].includes(current.lastStudyDay) ? current.streak : 0;
-  const total = view === "exam" ? exam?.questions.length || 0 : view === "wrong" ? mistakeCount : bank[view][level].length;
-  const bits = readBits(current.rounds, level + ":" + view);
-  const completed = view === "exam" ? (exam?.position || 0) + Number(checked) :
-    view === "wrong" ? 0 : bank[view][level].filter(item => hasBit(bits, item.index)).length;
+  const { batch, sets } = batchInfo(current);
+  const total = view === "exam" ? exam?.questions.length || 0 : view === "wrong" ? mistakeCount : 100;
+  const completed = view === "exam" ? (exam?.position || 0) + Number(checked) : view === "wrong" ? 0 : batch?.done || 0;
+
 
   return <>
     <nav className="tabs" id="studyTabs" inert={busy}>
@@ -30,7 +30,7 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
       <Panel as="main">
         <div className="sectionhead"><div>
           <h2 id="mainTitle">{labels[view]}</h2>
-          <div className="muted small" id="mainDesc">{view === "exam" ? "어휘·문법·독해 순서로 푸는 시험 비율 연습" : "4지선다 · 보기 무작위"}</div>
+          <div className="muted small" id="mainDesc">{view === "exam" ? "어휘·문법·독해 순서로 푸는 시험 비율 연습" : view === "wrong" ? "4지선다 · 보기 무작위" : `${batch?.cycle || 1}회차 · ${ (batch?.set || 0) + 1} / ${sets} 묶음 · 100문제씩 학습`}</div>
         </div></div>
         <ValueList className="stats" rowClass="stat" items={[
           ["오늘 푼 문제", today, "todayCount"], ["정답률", accuracy, "accuracy"], ["이 등급 오답", mistakeCount, "wrongCount"],
@@ -40,6 +40,7 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
           <span className="small muted" id="levelLabel">{level} {labels[view === "exam" && question ? question.type : view]}</span>
         </div>
         <div className="progress"><i id="bar" style={{ width: total ? `${Math.min(100, completed / total * 100)}%` : "0%" }} /></div>
+        {batch && completed === total && <p className="batch-complete" role="status">100문제 묶음 완료! 다음 묶음에서 이어서 학습할 수 있어요.</p>}
         <div id="quiz">
           {question ? <Question profile={current} question={question} busy={busy} onPosition={onPosition} onSelect={onSelect} onAnswer={onAnswer} /> :
             <div className="empty">{view === "exam" ? <>
