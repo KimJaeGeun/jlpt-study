@@ -6,7 +6,7 @@
 
 1. 기존 저장소의 이력을 사용한다. ZIP에서 시작한 경우 원격 저장소를 복제하고 최신 `main`과 파일 차이를 검토해 반영한다. Pages Settings에서 배포 소스를 **GitHub Actions**로 선택한다.
 2. 새로 사용할 Cloudflare 계정을 확인하고 해당 계정의 Workers & Pages에서 `workers.dev` 서브도메인을 확인한다. D1에서 사용할 기존 데이터베이스의 이름과 ID를 확인한다. 새 데이터베이스가 필요한 경우 해당 계정에 한 번만 만든다. 기존 기록 이관은 소유권 검증과 백업을 갖춘 별도 작업이다.
-3. GitHub **Settings → Secrets and variables → Actions → Variables**에 다음 값을 등록한다. 작업의 `production`과 `github-pages` 환경은 `main`에서 배포할 수 있도록 설정한다.
+3. GitHub **Settings → Secrets and variables → Actions → Variables**에 다음 값을 등록한다. `production`은 `main`, `development`는 `dev`, `github-pages`는 두 브랜치에서 배포할 수 있도록 환경의 브랜치 정책을 설정한다.
 
 | 변수 | 값 |
 | --- | --- |
@@ -19,20 +19,23 @@
 | `JLPT_PREVIEW_API_URL` | Vite 기반 `dev`가 있을 때 같은 계정의 별도 Worker HTTPS Origin |
 
 4. 해당 Cloudflare 계정에 범위를 한정한 토큰을 발급한다. Workers Scripts 편집과 D1 편집 권한이 필요하다. GitHub **Settings → Environments → production → Environment secrets**에 `CLOUDFLARE_API_TOKEN`을 등록한다. `VITE_JLPT_API_URL`은 프런트엔드로 공개되는 URL이다. 토큰은 비밀 저장소에만 저장한다.
-5. Vite 기반 `dev`를 사용하는 경우 별도 D1을 개발 Worker의 `DB`에 바인딩한다. 로컬 환경 파일에 개발 Worker·D1 대상과 개발 Worker의 HTTPS Origin을 `JLPT_PRODUCTION_API_URL`로 설정하고 `node --env-file=<개발 환경 파일> scripts/deploy-worker.mjs`를 실행한다. `PAGE_ORIGIN`은 운영과 같은 Pages Origin으로 설정하고, 생성된 개발 Worker 주소는 GitHub의 `JLPT_PREVIEW_API_URL`에 등록한다. 워크플로가 개발 API·CORS와 D1 분리를 검증한다. 정적 레거시 `dev`는 원래 HTML과 동반 정적 파일을 게시한다. `dev`에서 푸시로 배포를 시작하려면 `dev` 브랜치에도 `.github/workflows/dev.yml`을 반영한다.
+5. `development` 환경에 `DEV_CLOUDFLARE_ACCOUNT_ID`, `DEV_D1_DATABASE_NAME`, `DEV_D1_DATABASE_ID`, `DEV_WORKER_NAME`과 환경 Secret `CLOUDFLARE_API_TOKEN`을 등록한다. Vite 기반 `dev`는 개발 Worker의 `DB`가 지정한 개발 D1에 바인딩돼 있어야 한다. `JLPT_PREVIEW_API_URL`과 `PAGE_ORIGIN`은 저장소 Variables에서 읽는다. 운영·개발 Pages는 같은 Origin을 사용한다.
+6. 로컬에서는 `KimJaeGeun` 운영값을 `.env.kimjaegeun.production`에, 개발값을 `.env.dev`에 둔다. 개발 파일에 `JLPT_DEPLOY_TARGET=development`와 `JLPT_PREVIEW_API_URL`을 설정한다. `JLPT_PROTECTED_API_URL`과 `JLPT_PROTECTED_D1_ID`에는 운영값을 비교 기준으로 넣는다. GitHub Actions는 환경별 Variables와 Secrets를 읽는다. `kimjs37`용 `.env`는 해당 저장소 배포에 사용한다.
 
 ## 배포 실행과 확인
 
-사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 `main` 대상 PR을 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호>`를 실행하면 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 운영 배포 완료까지 확인한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
+사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 지정한 브랜치 대상 PR을 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호> main` 또는 `npm run release -- <PR 번호> dev`를 실행하면 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 해당 환경 배포 완료까지 확인한다. 환경 인자를 생략하면 `main`을 사용한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
 
-운영 배포는 PR 병합 후 `main`에 반영되면 자동으로 시작한다. 같은 버전을 재배포할 때는 GitHub **Actions → Deploy JLPT PASS → Run workflow**에서 `main`을 선택한다. `dev` 푸시는 **Validate dev Pages**를 실행한다. 성공하면 운영 배포 워크플로가 두 Pages 경로를 함께 게시한다. 배포는 한 번에 한 실행으로 진행하며 운영 빌드에 사용한 커밋을 Worker와 Pages 작업에도 사용한다. [GitHub Actions 워크플로 트리거](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+대상 환경을 지정해 작업을 요청하면 합의한 범위에서 검사·병합·배포를 이어서 진행한다. `main`과 `dev`에 반영된 각각의 커밋은 같은 **Deploy JLPT PASS** 워크플로를 실행한다. 수동 재배포는 **Actions → Deploy JLPT PASS → Run workflow**에서 해당 브랜치를 선택한다.
+
+두 경로는 GitHub Pages 아티팩트를 함께 사용한다. 워크플로는 한 번에 한 실행을 처리하며 반대쪽 경로를 마지막으로 게시한 커밋으로 조립한다. `dev` 배포에서는 개발 D1·Worker를, `main` 배포에서는 운영 D1·Worker를 처리한다. 처음 게시하는 경우 `main`을 먼저 배포한다. 레거시 정적 `dev`는 운영 아티팩트에 정적 파일로 함께 게시할 수 있다. [GitHub Actions 동시 실행 제어](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
 1. 잠금 파일로 의존성을 설치하고 단위 테스트, 전체 한국어 해설 엄격 감사, React·NestJS 빌드를 실행한다.
 2. 게시할 운영 및 개발 파일을 준비하고 각 브랜치의 SHA를 `release.txt`에 기록한다.
 3. 공개 환경값에서 임시 Wrangler 설정을 만들고 Worker 번들과 로컬 D1 마이그레이션을 검증한다.
-4. 실제 계정의 Workers 서브도메인, 운영 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+4. 실제 계정의 Workers 서브도메인, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 5. Worker를 배포한 뒤 `DB` 바인딩과 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
-6. 실제 운영 URL에서 Worker 응답, Pages 진입·정적 파일·문제은행 출처와 게시 커밋을 확인한다. 개발 브랜치가 있으면 개발 경로도 확인한다. 운영 통합 검증 시 별도 테스트 계정으로 가입·재로그인, 두 계정의 기록 분리, 100→101번째 문제 전환과 보기 해설을 확인한다.
+6. 대상 Worker 응답과 두 Pages 경로의 정적 파일·문제은행 출처·게시 커밋을 확인한다. 운영 통합 검증 시 별도 테스트 계정으로 가입·재로그인, 두 계정의 기록 분리, 100→101번째 문제 전환과 보기 해설을 확인한다.
 
 원격 변경 단계가 실패하면 이후 단계는 중단된다. Worker 또는 DB가 먼저 변경된 경우 Actions 로그와 실제 버전을 확인한다. Worker 복구는 Cloudflare Deployments에서 이전 정상 버전을 선택한다. Pages 복구는 검증된 커밋으로 되돌린 뒤 워크플로를 실행한다. D1 복원은 복구 북마크 이후 기록에 영향을 주므로 데이터 보존 범위를 확인한 별도 작업으로 처리한다.
 
@@ -50,6 +53,7 @@ npm run verify:release
 
 ```sh
 node --env-file=.env.local scripts/deploy-worker.mjs --dry-run
+node --env-file=.env.dev scripts/deploy-worker.mjs --dry-run
 ```
 
 브라우저까지 확인하려면 터미널을 나누어 실행한다.

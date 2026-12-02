@@ -21,7 +21,19 @@ const database = setting('D1_DATABASE_ID', /^(?!00000000-0000-0000-0000-00000000
 const databaseName = setting('D1_DATABASE_NAME', /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/);
 const worker = setting('WORKER_NAME', /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 const origin = httpsOrigin(env.PAGE_ORIGIN, 'PAGE_ORIGIN');
-const api = httpsOrigin(env.JLPT_PRODUCTION_API_URL, 'JLPT_PRODUCTION_API_URL');
+const target = env.JLPT_DEPLOY_TARGET ?? 'production';
+if (target !== 'production' && target !== 'development') throw new Error('Invalid JLPT_DEPLOY_TARGET.');
+const development = target === 'development';
+const apiSetting = development ? 'JLPT_PREVIEW_API_URL' : 'JLPT_PRODUCTION_API_URL';
+const api = httpsOrigin(env[apiSetting], apiSetting);
+if (development) {
+  const productionApi = httpsOrigin(env.JLPT_PROTECTED_API_URL, 'JLPT_PROTECTED_API_URL');
+  const productionDatabase = setting('JLPT_PROTECTED_D1_ID', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  const productionWorker = new URL(productionApi).hostname.split('.')[0];
+  if (api === productionApi || worker === productionWorker || database === productionDatabase) {
+    throw new Error('Development must use a Worker and D1 database separate from production.');
+  }
+}
 const token = env.CLOUDFLARE_API_TOKEN;
 if (!dryRun && !token?.trim()) throw new Error('Missing CLOUDFLARE_API_TOKEN.');
 
@@ -100,16 +112,10 @@ try {
     if (remote.uuid !== database || remote.name !== databaseName) throw new Error('Configured D1 ID and name differ from the account resource.');
     const { subdomain } = await cloudflare('workers/subdomain');
     if (!subdomain || api !== `https://${worker}.${subdomain}.workers.dev`) {
-      throw new Error('Production API URL does not match the configured account and Worker name.');
+      throw new Error(`${apiSetting} does not match the configured account and Worker name.`);
     }
-    if (env.JLPT_VERIFY_PREVIEW === 'true') {
-      const preview = httpsOrigin(env.JLPT_PREVIEW_API_URL, 'JLPT_PREVIEW_API_URL');
-      const [name, ...domain] = new URL(preview).hostname.split('.');
-      if (domain.join('.') !== `${subdomain}.workers.dev` || name === worker || preview === api) {
-        throw new Error('Dev must use a separate workers.dev Worker in the configured account.');
-      }
-      if (await workerDatabase(name) === database) throw new Error('Dev and production share the same D1 database.');
-      await verifyApi(preview, origin);
+    if (development && await workerDatabase(worker) !== database) {
+      throw new Error('The existing development Worker is bound to a different D1 database.');
     }
     checkSchema(expected, schema(['--remote']), false);
     const { bookmark } = JSON.parse(wrangler(['d1', 'time-travel', 'info', 'DB', '--json'], true));
