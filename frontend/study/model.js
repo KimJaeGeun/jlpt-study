@@ -123,6 +123,14 @@ function setQuestion(profile, question, index = question?.index ?? -1) {
   profile.selected = -1;
   profile.checked = false;
   profile.order = choiceOrder(question);
+  profile.readingChoicesVersion = question?.legacyReadingChoices ? 1 : undefined;
+}
+
+function questionForProfile(question, profile) {
+  if (question?.legacyReadingChoices && profile.checked && profile.readingChoicesVersion !== 1) {
+    return { ...question, a: question.legacyReadingChoices };
+  }
+  return question;
 }
 
 function startExam(profile) {
@@ -167,6 +175,13 @@ function restoreProfile(saved) {
   }
   if (question) {
     profile.questionId = question.id;
+    if (question.legacyReadingChoices && !profile.checked) {
+      if (profile.readingChoicesVersion !== 1 &&
+          question.legacyReadingChoices[profile.selected] !== question.a[profile.selected]) {
+        profile.selected = -1;
+      }
+      profile.readingChoicesVersion = 1;
+    }
     const validOrder = Array.isArray(profile.order) && profile.order.length === 4 &&
       new Set(profile.order).size === 4 && profile.order.includes(question.c) &&
       profile.order.every(index => Number.isInteger(index) && index >= 0 && index < question.a.length);
@@ -260,4 +275,4 @@ function stripReading(text) {
   return text.replace(/\{([^{}|]+)\|[^{}]+\}/g, "$1");
 }
 
-export { batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, restoreProfile, reviewPool, submitAnswer };
+export { batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, questionForProfile, restoreProfile, reviewPool, submitAnswer };

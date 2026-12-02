@@ -1,3 +1,5 @@
+import { readingChoices } from "./reading-choices.js";
+
 const db={
 N5:[
 {"w":"学校","r":"がっこう","q":"학교","a":["학교","회사","도서관","병원","역"],"c":0,"e":"{学校|がっこう}（がっこう）는 학교입니다.","kind":"한자 읽기","prompt":"밑줄 친 단어의 읽기로 가장 적절한 것을 고르세요.","opts":["がっこう","がくこう","がっこ","がっきょう","がくこ"],"display":"[[学校]]"},
@@ -97,6 +99,11 @@ export function loadQuestionBank() {
           const question = { ...entry, type, level, index, id: [level, type, index].join(":"),
             a: entry.opts || entry.a, c: entry.opts ? entry.opts.indexOf(entry.r) : entry.c };
           question.readingTest = Boolean(entry.opts || entry.readingTest);
+          const updatedChoices = readingChoices[question.id];
+          if (updatedChoices) {
+            question.legacyReadingChoices = question.a;
+            question.a = updatedChoices;
+          }
           questionsById.set(question.id, question);
           return question;
         });

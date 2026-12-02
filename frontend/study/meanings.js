@@ -112,7 +112,8 @@ function originalChoiceMeaning(question, index, word) {
 export function choiceMeaningInfo(question, index) {
   const word = plain(question.a[index]).trim();
   if (!word) return null;
-  if (question.type === 'vocab') {
+  const changedReading = question.legacyReadingChoices && question.legacyReadingChoices[index] !== question.a[index];
+  if (question.type === 'vocab' && !changedReading) {
     const contextual = lookup(vocabularyBasicChoiceKo, `${question.id}:${index}`);
     if (contextual) return korean(contextual);
   }
