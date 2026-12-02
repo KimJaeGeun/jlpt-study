@@ -12,7 +12,7 @@ const initialState = () => ({
   level: "N2", tab: "vocab", mode: "new", view: "vocab", idx: -1, selected: -1, checked: false,
   today: 0, day: studyDate(), solved: 0, correct: 0, wrong: [], solvedIds: [],
   rounds: {}, mistakes: {}, lastStudyDay: "", streak: 0, accuracyBase: [0, 0],
-  questionId: null, order: [], exam: null,
+  questionId: null, order: [], exam: null, batches: {},
 });
 function shuffled(items) {
   const result = [...items];
@@ -58,7 +58,7 @@ function reviewPool(profile) {
   });
 }
 
-function drawUnsolved(profile, part, count = 1, previousId = null) {
+function drawUnsolved(profile, part, count) {
   const questions = bank[part][profile.level];
   const key = profile.level + ":" + part;
   let bits = readBits(profile.rounds, key);
@@ -71,10 +71,41 @@ function drawUnsolved(profile, part, count = 1, previousId = null) {
       bits = new Uint8Array();
       available = questions.filter(question => !pickedIds.has(question.id));
     }
-    if (available.length > 1 && previousId) available = available.filter(question => question.id !== previousId);
     picked.push(...shuffled(available).slice(0, count - picked.length));
   }
   return picked;
+}
+
+// Each level/part has its own shuffled cycle, split into consecutive 100-question sets.
+const BATCH_SIZE = 100;
+function batchInfo({ batches, view, level }) {
+  const batch = batches?.[level + ":" + view];
+  const total = bank[view]?.[level]?.length || 0;
+  return { batch, sets: Math.ceil(total / BATCH_SIZE) };
+}
+function validBatch(batch, total) {
+  return batch && Array.isArray(batch.sequence) && batch.sequence.length === total &&
+    new Set(batch.sequence).size === total && batch.sequence.every(i => Number.isInteger(i) && i >= 0 && i < total) &&
+    Number.isSafeInteger(batch.cycle) && batch.cycle >= 1 && Number.isInteger(batch.set) && batch.set >= 0 && batch.set < Math.ceil(total / BATCH_SIZE) &&
+    Number.isInteger(batch.done) && batch.done >= 0 && batch.done <= Math.min(BATCH_SIZE, total - batch.set * BATCH_SIZE);
+}
+function prepareBatch(profile, advance = false) {
+  const key = profile.level + ":" + profile.view;
+  const questions = bank[profile.view][profile.level];
+  let batch = profile.batches?.[key];
+  const fresh = cycle => ({ sequence: shuffled(questions.map(q => q.index)), cycle, set: 0, done: 0 });
+  if (!validBatch(batch, questions.length)) batch = fresh(1);
+  const length = Math.min(BATCH_SIZE, questions.length - batch.set * BATCH_SIZE);
+  if (advance && batch.done === length) {
+    batch = (batch.set + 1) * BATCH_SIZE >= questions.length ? fresh(batch.cycle + 1) : { ...batch, set: batch.set + 1, done: 0 };
+  }
+  profile.batches = { ...profile.batches, [key]: batch };
+  return batch;
+}
+function setBatchQuestion(profile, advance = false) {
+  const batch = prepareBatch(profile, advance);
+  const index = batch.sequence[batch.set * BATCH_SIZE + Math.min(batch.done, BATCH_SIZE - 1)];
+  setQuestion(profile, bank[profile.view][profile.level][index]);
 }
 
 function choiceOrder(question, requiredChoice = -1) {
@@ -116,6 +147,18 @@ function restoreProfile(saved) {
     profile.streak = 1;
   }
 
+  if (!profile.batches || typeof profile.batches !== "object") profile.batches = {};
+  if (parts.includes(profile.view)) {
+    const old = profile.batches[profile.level + ":" + profile.view];
+    const batch = prepareBatch(profile);
+    const expected = batch.done < BATCH_SIZE ? batch.sequence[batch.set * BATCH_SIZE + batch.done] : undefined;
+    const last = batch.sequence[batch.set * BATCH_SIZE + batch.done - 1];
+    const current = questionsById.get(profile.questionId);
+    if (old !== batch || !current || current.type !== profile.view || current.level !== profile.level ||
+        (current.index !== expected && !(batch.done > 0 && current.index === last))) {
+      setBatchQuestion(profile, true);
+    }
+  }
   let question = questionsById.get(profile.questionId);
   if (!question && !saved?.view && profile.idx >= 0) {
     question = profile.tab === "wrong"
@@ -127,11 +170,12 @@ function restoreProfile(saved) {
     const validOrder = Array.isArray(profile.order) && profile.order.length === 4 &&
       new Set(profile.order).size === 4 && profile.order.includes(question.c) &&
       profile.order.every(index => Number.isInteger(index) && index >= 0 && index < question.a.length);
+    if (profile.selected >= question.a.length) profile.selected = -1;
     if (!validOrder) profile.order = choiceOrder(question, profile.checked ? profile.selected : -1);
   } else if (profile.view === "wrong") {
     setQuestion(profile, shuffled(reviewPool(profile))[0], 0);
   } else if (profile.view !== "exam") {
-    setQuestion(profile, drawUnsolved(profile, profile.view)[0]);
+    setBatchQuestion(profile, true);
   }
   return profile;
 }
@@ -181,13 +225,13 @@ function changePosition(state, view = state.view, level = state.level, action = 
     const available = pool.length > 1 ? pool.filter(question => question.id !== previous?.id) : pool;
     setQuestion(next, shuffled(available)[0], 0);
   } else {
-    setQuestion(next, drawUnsolved(next, view, 1, previous?.id)[0]);
+    setBatchQuestion(next, true);
   }
   return next;
 }
 
 function submitAnswer(state, question) {
-  if (state.selected < 0 || state.checked) return null;
+  if (!question || question.id !== state.questionId || state.selected < 0 || !state.order.includes(state.selected) || state.checked) return null;
   const current = onCurrentDay(state);
   const isCorrect = current.selected === question.c;
   const streak = current.lastStudyDay === current.day ? current.streak :
@@ -196,8 +240,16 @@ function submitAnswer(state, question) {
     ...current.exam,
     correct: current.exam.correct + Number(isCorrect),
   } : current.exam;
+  let batches = current.batches;
+  if (parts.includes(current.view)) {
+    const key = current.level + ":" + current.view;
+    const batch = batches[key];
+    if (batch && batch.done < BATCH_SIZE && batch.sequence[batch.set * BATCH_SIZE + batch.done] === question.index && question.level === current.level && question.type === current.view) {
+      batches = { ...batches, [key]: { ...batch, done: batch.done + 1 } };
+    }
+  }
   return {
-    ...current, checked: true, today: current.today + 1, solved: current.solved + 1,
+    ...current, batches, checked: true, today: current.today + 1, solved: current.solved + 1,
     correct: current.correct + Number(isCorrect), lastStudyDay: current.day, streak, exam,
     rounds: current.view === "wrong" ? current.rounds : mark(current.rounds, question),
     mistakes: isCorrect && current.view !== "wrong" ? current.mistakes : mark(current.mistakes, question, !isCorrect),
@@ -208,4 +260,4 @@ function stripReading(text) {
   return text.replace(/\{([^{}|]+)\|[^{}]+\}/g, "$1");
 }
 
-export { changePosition, hasBit, importLegacy, initialState, onCurrentDay, previousDay, readBits, restoreProfile, reviewPool, submitAnswer };
+export { batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, restoreProfile, reviewPool, submitAnswer };

@@ -4,23 +4,23 @@ import type { ProgressRecordDto, ProgressRevisionDto, SaveProgressDto } from "./
 
 @Injectable()
 export class ProgressService {
-  async find(username: string): Promise<ProgressRecordDto> {
+  async find(userId: string): Promise<ProgressRecordDto> {
     const row = await env.DB.prepare(
-      "SELECT state_json, revision FROM study_progress WHERE username = ?",
-    ).bind(username).first<{ state_json: string; revision: number }>();
+      "SELECT state_json, revision FROM account_study_progress WHERE user_id = ?",
+    ).bind(userId).first<{ state_json: string; revision: number }>();
     return row ? { state: JSON.parse(row.state_json), revision: row.revision } : { state: null, revision: 0 };
   }
 
-  async save(username: string, { revision, state }: SaveProgressDto): Promise<ProgressRevisionDto | null> {
+  async save(userId: string, { revision, state }: SaveProgressDto): Promise<ProgressRevisionDto | null> {
     const stateJson = JSON.stringify(state);
     const result = revision === 0
       ? await env.DB.prepare(
-        "INSERT INTO study_progress (username, state_json) VALUES (?, ?) ON CONFLICT DO NOTHING",
-      ).bind(username, stateJson).run()
+        "INSERT INTO account_study_progress (user_id, state_json) VALUES (?, ?) ON CONFLICT DO NOTHING",
+      ).bind(userId, stateJson).run()
       : await env.DB.prepare(
-        "UPDATE study_progress SET state_json = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP " +
-        "WHERE username = ? AND revision = ?",
-      ).bind(stateJson, username, revision).run();
+        "UPDATE account_study_progress SET state_json = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP " +
+        "WHERE user_id = ? AND revision = ?",
+      ).bind(stateJson, userId, revision).run();
 
     return result.meta.changes ? { revision: revision + 1 } : null;
   }
