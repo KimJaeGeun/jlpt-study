@@ -13,14 +13,14 @@ const server = httpServerHandler({ port });
 
 export default {
   async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname !== "/api/progress") return new Response("Not found", { status: 404 });
+    if (!["/api/progress", "/api/register", "/api/login", "/api/logout"].includes(new URL(request.url).pathname)) return new Response("Not found", { status: 404 });
     const origin = request.headers.get("Origin");
     if (!origin || origin !== env.PAGE_ORIGIN) return new Response("Forbidden", { status: 403 });
 
     const cors = {
       "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Vary": "Origin",
     };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });

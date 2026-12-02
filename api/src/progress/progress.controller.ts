@@ -1,6 +1,7 @@
+import { AuthService } from "../auth/auth.service";
 import { All, Controller, Inject, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { isSaveProgress, parseUsername } from "./progress.dto";
+import { isSaveProgress } from "./progress.dto";
 import { ProgressService } from "./progress.service";
 import { json, databaseUnavailable } from "../response";
 
@@ -9,7 +10,7 @@ const maxRecordLength = 70_000;
 
 @Controller("api/progress")
 export class ProgressController {
-  constructor(@Inject(ProgressService) private readonly progress: ProgressService) {}
+  constructor(@Inject(ProgressService) private readonly progress: ProgressService, @Inject(AuthService) private readonly auth: AuthService) {}
 
   @All()
   async handle(@Req() request: Request, @Res() response: Response): Promise<void> {
@@ -24,11 +25,10 @@ export class ProgressController {
   }
 
   private async getResult(request: Request): Promise<globalThis.Response> {
-    const query = new URL(request.originalUrl, "http://localhost").searchParams;
-    const username = parseUsername(query.get("username") || "");
-    if (!username) return json({ error: "유저명은 한글, 영문, 숫자 등을 사용해 1~32자로 입력해 주세요." }, 400);
-
-    if (request.method === "GET") return json(await this.progress.find(username));
+    const account = await this.auth.authenticate(request.headers.authorization);
+    if (!account) return json({ error: "로그인이 필요합니다." }, 401);
+    const userId = account.id;
+    if (request.method === "GET") return json(await this.progress.find(userId));
     if (request.method !== "PUT") return json({ error: "지원하지 않는 요청입니다." }, 405);
     if (!request.headers["content-type"]?.startsWith("application/json")) {
       return json({ error: "같은 페이지에서 다시 저장해 주세요." }, 403);
@@ -50,7 +50,7 @@ export class ProgressController {
     }
     if (!isSaveProgress(input)) return json({ error: invalidRecord }, 400);
 
-    const record = await this.progress.save(username, input);
-    return record ? json(record) : json({ error: "다른 화면에서 기록이 갱신됐어요. 유저명을 다시 불러온 뒤 이어서 풀어 주세요." }, 409);
+    const record = await this.progress.save(userId, input);
+    return record ? json(record) : json({ error: "다른 화면에서 기록이 갱신됐어요. 다시 로그인한 뒤 이어서 풀어 주세요." }, 409);
   }
 }

@@ -12,9 +12,9 @@ compatibility_flags = ["nodejs_compat"]
 "class-validator" = "./src/unused-nest-feature.cjs"
 
 [vars]
-PAGE_ORIGIN = "https://kimjaegeun.github.io"
+PAGE_ORIGIN = "https://YOUR_GITHUB_USERNAME.github.io"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "jlpt-study-progress"
-database_id = "6ecabad8-4fbf-4309-8161-5270af530acd"
+database_id = "00000000-0000-0000-0000-000000000000"
