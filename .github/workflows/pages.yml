@@ -2,29 +2,23 @@ name: Deploy JLPT PASS
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
-  workflow_run:
-    workflows: [Validate dev Pages]
-    types: [completed]
-    branches: [dev]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: github-pages
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
-    if: >-
-      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     outputs:
       main: ${{ steps.revisions.outputs.main }}
       dev: ${{ steps.revisions.outputs.dev }}
@@ -32,27 +26,18 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix api ci
-      - name: Check release and build
-        env:
-          VITE_JLPT_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
-        run: npm run verify:release
-      - name: Assemble Pages and record revisions
+      - name: Build and assemble Pages
         id: revisions
         env:
+          TARGET: ${{ github.ref_name }}
           PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
           MAIN_API: ${{ vars.JLPT_PRODUCTION_API_URL }}
           DEV_API: ${{ vars.JLPT_PREVIEW_API_URL }}
-          VALIDATED_DEV: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           node --input-type=module -e '
@@ -68,36 +53,73 @@ jobs:
             }
           '
 
-          mkdir _site
-          cp -R dist/. _site/
-          main=$(git rev-parse HEAD)
-          printf '%s\n' "$main" > _site/release.txt
-          (cd _site && find assets -type f | LC_ALL=C sort > release-assets.txt)
-          echo "main=$main" >> "$GITHUB_OUTPUT"
-
-          if git show-ref --verify --quiet refs/remotes/origin/dev; then
-            dev=$(git rev-parse refs/remotes/origin/dev)
-            if [ -n "$VALIDATED_DEV" ] && [ "$dev" != "$VALIDATED_DEV" ]; then
-              echo "The dev branch changed after validation. Its current push will trigger a new validation." >&2
-              exit 1
+          site="${PAGE_ORIGIN%/}/${GITHUB_REPOSITORY#*/}/"
+          target_sha=$(git rev-parse HEAD)
+          published_revision() {
+            local branch="$1" path="$2" status sha
+            status=$(curl --silent --show-error --max-time 15 --retry 2 --output "$RUNNER_TEMP/revision-$branch" \
+              --write-out '%{http_code}' "${site}${path}release.txt?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            if [ "$status" = 404 ]; then return; fi
+            if [ "$status" != 200 ]; then
+              echo "Could not read the published $branch revision (HTTP $status)." >&2
+              return 1
             fi
-            git worktree add --detach "$RUNNER_TEMP/jlpt-dev" "$dev"
-            mkdir _site/dev
-            if [ -f "$RUNNER_TEMP/jlpt-dev/package-lock.json" ]; then
-              : "${DEV_API:?Set JLPT_PREVIEW_API_URL for the Vite dev branch}"
-              (cd "$RUNNER_TEMP/jlpt-dev" && npm ci && VITE_JLPT_API_URL="$DEV_API" npm run build)
-              cp -R "$RUNNER_TEMP/jlpt-dev/dist/." _site/dev/
-              (cd _site/dev && find assets -type f | LC_ALL=C sort > release-assets.txt)
-              echo "vite-dev=true" >> "$GITHUB_OUTPUT"
+            sha=$(cat "$RUNNER_TEMP/revision-$branch")
+            if [[ ! "$sha" =~ ^[a-f0-9]{40}$ ]] || ! git merge-base --is-ancestor "$sha" "origin/$branch"; then
+              echo "The published $branch revision is not in the current branch history." >&2
+              return 1
+            fi
+            printf '%s\n' "$sha"
+          }
+
+          main=$(published_revision main '')
+          dev=''
+          if git show-ref --verify --quiet refs/remotes/origin/dev; then
+            dev=$(published_revision dev 'dev/')
+          fi
+
+          if [ "$TARGET" = main ]; then
+            if [ -n "$main" ]; then git merge-base --is-ancestor "$main" "$target_sha"; fi
+            main="$target_sha"
+            if [ -z "$dev" ] && git cat-file -e origin/dev:index.html 2>/dev/null &&
+              ! git cat-file -e origin/dev:package-lock.json 2>/dev/null; then
+              dev=$(git rev-parse origin/dev)
+            fi
+          else
+            : "${main:?Deploy main once before publishing dev}"
+            if [ -n "$dev" ]; then git merge-base --is-ancestor "$dev" "$target_sha"; fi
+            dev="$target_sha"
+          fi
+
+          assemble() {
+            local branch="$1" sha="$2" destination="$3" api_url="$4" source="$PWD" asset
+            if [ "$branch" != "$TARGET" ]; then
+              source="$RUNNER_TEMP/jlpt-$branch"
+              git worktree add --detach "$source" "$sha"
+            fi
+            mkdir -p "$destination"
+            if [ -f "$source/package-lock.json" ]; then
+              : "${api_url:?Missing API URL for $branch}"
+              if [ "$branch" = "$TARGET" ]; then
+                (cd "$source" && npm ci && npm --prefix api ci && VITE_JLPT_API_URL="$api_url" npm run verify:release)
+              else
+                (cd "$source" && npm ci && VITE_JLPT_API_URL="$api_url" npm run build)
+              fi
+              cp -R "$source/dist/." "$destination/"
+              (cd "$destination" && find assets -type f | LC_ALL=C sort > release-assets.txt)
+              if [ "$branch" = dev ]; then echo "vite-dev=true" >> "$GITHUB_OUTPUT"; fi
             else
-              cp "$RUNNER_TEMP/jlpt-dev/index.html" _site/dev/
+              cp "$source/index.html" "$destination/"
               for asset in bank-data.js question-bank-notice.txt; do
-                if [ -f "$RUNNER_TEMP/jlpt-dev/$asset" ]; then cp "$RUNNER_TEMP/jlpt-dev/$asset" _site/dev/; fi
+                if [ -f "$source/$asset" ]; then cp "$source/$asset" "$destination/"; fi
               done
             fi
-            printf '%s\n' "$dev" > _site/dev/release.txt
-            echo "dev=$dev" >> "$GITHUB_OUTPUT"
-          fi
+            printf '%s\n' "$sha" > "$destination/release.txt"
+            echo "$branch=$sha" >> "$GITHUB_OUTPUT"
+          }
+
+          assemble main "$main" _site "$MAIN_API"
+          if [ -n "$dev" ]; then assemble dev "$dev" _site/dev "$DEV_API"; fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -105,33 +127,43 @@ jobs:
 
   worker:
     needs: build
+    if: github.ref == 'refs/heads/main' || needs.build.outputs.vite-dev == 'true'
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.build.outputs.main }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - run: npm --prefix api ci
       - name: Verify D1, apply migrations, deploy Worker and check API
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          JLPT_DEPLOY_TARGET: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
-          D1_DATABASE_NAME: ${{ vars.D1_DATABASE_NAME }}
-          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID || vars.DEV_CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ github.ref == 'refs/heads/main' && vars.D1_DATABASE_ID || vars.DEV_D1_DATABASE_ID }}
+          D1_DATABASE_NAME: ${{ github.ref == 'refs/heads/main' && vars.D1_DATABASE_NAME || vars.DEV_D1_DATABASE_NAME }}
+          WORKER_NAME: ${{ github.ref == 'refs/heads/main' && vars.WORKER_NAME || vars.DEV_WORKER_NAME }}
           PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
           JLPT_PRODUCTION_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
           JLPT_PREVIEW_API_URL: ${{ vars.JLPT_PREVIEW_API_URL }}
-          JLPT_VERIFY_PREVIEW: ${{ needs.build.outputs.vite-dev }}
+          JLPT_PROTECTED_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
+          JLPT_PROTECTED_D1_ID: ${{ vars.D1_DATABASE_ID }}
         run: node scripts/deploy-worker.mjs
 
   pages:
     needs: [build, worker]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.worker.result == 'success' ||
+       (github.ref == 'refs/heads/dev' && needs.worker.result == 'skipped' && needs.build.outputs.vite-dev != 'true'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -140,9 +172,8 @@ jobs:
         id: deployment
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.build.outputs.main }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - name: Verify published URLs, assets and revisions
