@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, Panel } from "./components/common.jsx";
 import { AccountForm } from "./pages/account/AccountForm.jsx";
-import { Study } from "./pages/study/Study.jsx";
 import { loadQuestionBank } from "./data/question-bank/bank.js";
-import { changePosition, importLegacy, onCurrentDay, restoreProfile, submitAnswer } from "./domain/study/model.js";
+import { changePosition, importLegacy, resetStudyProgress, restoreProfile, submitAnswer } from "./domain/study/model.js";
 import { requestRecord, requestApi } from "./api/records.js";
+import { readSession, writeSession } from "./storage/session.js";
 import { localLegacyRecord } from "./storage/legacy-record.js";
+
+const loadStudy = () => import("./pages/study/Study.jsx").then(({ Study }) => ({ default: Study }));
+const Study = lazy(loadStudy);
 
 export function App() {
   const [name, setName] = useState("");
@@ -15,15 +18,19 @@ export function App() {
   const activeSession = useRef(null);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [bankReady, setBankReady] = useState(false);
-  const [status, setStatus] = useState({ message: "문제은행을 불러오는 중이에요." });
+  const [restoring, setRestoring] = useState(true);
+  const [status, setStatus] = useState({ message: "회원가입 또는 로그인하면 계정의 학습 기록을 이어서 공부할 수 있어요." });
   const level = session?.profile.level ?? "N2";
 
   useEffect(() => {
-    loadQuestionBank().then(() => {
-      setBankReady(true);
-      setStatus({ message: "회원가입 또는 로그인하면 계정의 학습 기록을 이어서 공부할 수 있어요." });
-    }).catch(() => setStatus({ message: "문제은행을 불러오지 못했어요. 새로고침해 주세요.", error: true }));
+    const auth = readSession();
+    if (auth) {
+      run("학습 기록을 불러오는 중이에요.", () => restoreSession(auth), "학습 기록을 불러오지 못했어요.", true)
+        .finally(() => setRestoring(false));
+    } else {
+      setRestoring(false);
+      loadQuestionBank().catch(() => {});
+    }
   }, []);
 
   function updateSession(next) {
@@ -31,14 +38,17 @@ export function App() {
     setSession(next);
   }
 
-  async function run(message, operation, fallback) {
+  async function run(message, operation, fallback, restoringSession = false) {
     pending.current = true;
     setBusy(true);
     setStatus({ message });
     try {
       await operation();
     } catch (error) {
-      if (error.status === 401 && activeSession.current) updateSession(null);
+      if (error.status === 401 && (activeSession.current || restoringSession)) {
+        writeSession(null);
+        updateSession(null);
+      }
       setStatus({ message: error.message || fallback, error: true });
     } finally {
       pending.current = false;
@@ -48,24 +58,33 @@ export function App() {
 
   function load() {
     const username = name.trim().normalize("NFC");
-    if (!bankReady || !username || !password || pending.current) return;
+    if (!username || !password || pending.current) return;
     return run("계정을 확인하는 중이에요.", async () => {
       const auth = await requestApi(register ? "register" : "login", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
       setPassword("");
-      const record = await requestRecord(auth.token);
-      const profile = restoreProfile(record.state);
-      let revision = record.revision;
-      if (!revision) {
-        const saved = await requestRecord(auth.token, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ revision, state: profile }) });
-        revision = saved.revision;
-      }
-      updateSession({ username: auth.username, token: auth.token, revision, profile });
-      setName(auth.username);
-      setStatus({ message: record.revision ? `${auth.username}님의 기록을 불러왔어요.` : `${auth.username}님, 첫 학습을 시작해 보세요.` });
+      await restoreSession(auth);
     }, "로그인에 실패했어요.");
+  }
+
+  async function restoreSession(auth) {
+    const [record] = await Promise.all([requestRecord(auth.token), loadQuestionBank(), loadStudy()]);
+    const profile = restoreProfile(record.state);
+    let revision = record.revision;
+    if (!revision) {
+      const saved = await requestRecord(auth.token, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision, state: profile }),
+      });
+      revision = saved.revision;
+    }
+    writeSession(auth);
+    updateSession({ username: auth.username, token: auth.token, revision, profile });
+    setName(auth.username);
+    setStatus({ message: record.revision ? `${auth.username}님의 기록을 불러왔어요.` : `${auth.username}님, 첫 학습을 시작해 보세요.` });
   }
 
   function logout() {
@@ -73,6 +92,7 @@ export function App() {
     if (!current || pending.current) return;
     return run("로그아웃하는 중이에요.", async () => {
       await requestApi("logout", { method: "POST" }, current.token);
+      writeSession(null);
       updateSession(null);
       setPassword("");
       setRegister(false);
@@ -126,9 +146,9 @@ export function App() {
 
   function resetAccuracy() {
     if (pending.current) return;
-    if (window.confirm("누적 정답률을 초기화할까요? 이전 풀이 수와 오답 노트는 계속 볼 수 있어요.")) {
+    if (window.confirm("이 계정의 모든 등급·분류의 풀이 기록과 오답노트를 삭제할까요? 현재 등급의 첫 문제부터 다시 시작합니다.")) {
       const { profile } = activeSession.current;
-      save({ ...onCurrentDay(profile), accuracyBase: [profile.solved, profile.correct] });
+      save(resetStudyProgress(profile));
     }
   }
 
@@ -142,12 +162,11 @@ export function App() {
       <div className="tag">현재 집중 등급　<b id="focusLevel">{level}</b></div>
     </section>
     <Panel className="profile">
-      {session ? <div className="account-bar"><strong>{session.username}님</strong><Button variant="secondary" disabled={busy} onClick={logout}>로그아웃</Button></div> : <AccountForm
-        name={name} password={password} register={register} busy={busy} bankReady={bankReady}
+      {session ? <div className="account-bar"><strong>{session.username}님</strong><Button variant="secondary" disabled={busy} onClick={logout}>로그아웃</Button></div> : !restoring && <AccountForm
+        name={name} password={password} register={register} busy={busy}
         onName={setName} onPassword={setPassword} onSubmit={load}
         onToggle={() => { setRegister(!register); setPassword(""); }}
       />}
-      <span id="appBusy" className="spinner" aria-hidden="true" hidden={!busy && (bankReady || status.error)} />
       <p className={status.error ? "muted error" : "muted"} id="profileStatus" role="status">{status.message}</p>
       {session?.profile.solved === 0 && <details id="legacyImport" className="profile__import">
         <summary>이전 브라우저 기록 가져오기</summary>
@@ -157,14 +176,14 @@ export function App() {
         <input id="importFile" type="file" accept=".json,application/json" disabled={busy} onChange={readLegacyFile} />
       </details>}
     </Panel>
-    {session && <Study profile={session.profile} busy={busy}
+    {session && <Suspense fallback={null}><Study profile={session.profile} busy={busy}
       onPosition={(view, level, action) => {
         if (!pending.current) save(changePosition(activeSession.current.profile, view, level, action));
       }}
       onSelect={selectAnswer}
       onAnswer={question => save(submitAnswer(activeSession.current.profile, question))}
       onResetAccuracy={resetAccuracy}
-    />}
+    /></Suspense>}
     <footer>JLPT PASS · 학습 기록은 로그인한 계정별로 저장됩니다.</footer>
   </div>;
 }

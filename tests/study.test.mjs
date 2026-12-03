@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/bank.js';
-import { batchInfo, changePosition, questionForProfile, restoreProfile, submitAnswer, reviewPool } from '../FE/domain/study/model.js';
+import { batchInfo, changePosition, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool } from '../FE/domain/study/model.js';
 import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 import { questionPrompt } from '../FE/domain/study/question-prompt.js';
 await loadQuestionBank();
@@ -191,4 +191,29 @@ test('restoring the sentence composition question handles a retired fifth choice
   assert.equal(profile.selected, -1);
   assert.equal(profile.checked, true);
   assert.equal(question.a[question.c], 'ように');
+});
+
+test('reset clears account progress and restores the first question in the active level and category', () => {
+  const first = changePosition(restoreProfile(null), 'grammar', 'N4');
+  const question = questionsById.get(first.questionId);
+  const solved = submitAnswer({ ...first, selected: first.order.find(choice => choice !== question.c) }, question);
+  assert.equal(solved.solved, 1);
+  assert.ok(Object.keys(solved.mistakes).length);
+
+  const reset = resetStudyProgress(solved);
+  assert.equal(reset.level, 'N4');
+  assert.equal(reset.view, 'grammar');
+  assert.equal(reset.solved, 0);
+  assert.equal(reset.today, 0);
+  assert.equal(reset.correct, 0);
+  assert.equal(reset.streak, 0);
+  assert.deepEqual(reset.rounds, {});
+  assert.deepEqual(reset.mistakes, {});
+  assert.deepEqual(Object.keys(reset.batches), ['N4:grammar']);
+  const { batch } = batchInfo(reset);
+  assert.equal(batch.done, 0);
+  assert.equal(batch.set, 0);
+  assert.equal(reset.idx, batch.sequence[0]);
+  assert.equal(restoreProfile(JSON.parse(JSON.stringify(reset))).questionId, reset.questionId);
+  assert.equal(resetStudyProgress({ ...solved, view: 'wrong' }).view, 'vocab');
 });

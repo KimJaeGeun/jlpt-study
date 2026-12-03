@@ -275,4 +275,9 @@ function stripReading(text) {
   return text.replace(/\{([^{}|]+)\|[^{}]+\}/g, "$1");
 }
 
-export { batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, questionForProfile, restoreProfile, reviewPool, submitAnswer };
+function resetStudyProgress(profile) {
+  const view = parts.includes(profile.view) ? profile.view : "vocab";
+  return restoreProfile({ ...initialState(), level: profile.level, view, tab: view });
+}
+
+export { resetStudyProgress, batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, questionForProfile, restoreProfile, reviewPool, submitAnswer };
