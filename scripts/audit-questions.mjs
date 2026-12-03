@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { questionsById, loadQuestionBank } from '../frontend/study/bank.js';
+import { questionsById, loadQuestionBank } from '../FE/data/question-bank/bank.js';
 import { auditLocalRules } from './audit-local-rules.mjs';
 import { loadDictionary, reviewDictionaryReading } from './review-dictionary.mjs';
 import { reviewReadingVariant } from './review-reading-variants.mjs';
 import { reviewReading } from './review-reading.mjs';
-import { choiceMeaning } from '../frontend/study/meanings.js';
-import { questionPrompt } from '../frontend/study/question-prompt.js';
+import { choiceMeaning } from '../FE/domain/study/meanings.js';
+import { questionPrompt } from '../FE/domain/study/question-prompt.js';
 
 await loadQuestionBank();
 

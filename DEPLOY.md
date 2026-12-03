@@ -16,10 +16,10 @@
 | `D1_DATABASE_ID` | 해당 계정에서 확인한 운영 DB ID |
 | `WORKER_NAME` | 실제 운영 Worker 이름. 예를 들어 `jlpt-study-progress` |
 | `JLPT_PRODUCTION_API_URL` | `https://<WORKER_NAME>.<계정-서브도메인>.workers.dev` |
-| `JLPT_PREVIEW_API_URL` | Vite 기반 `dev`가 있을 때 같은 계정의 별도 Worker HTTPS Origin |
+| `JLPT_PREVIEW_API_URL` | 번들 빌드 기반 `dev`가 있을 때 같은 계정의 별도 Worker HTTPS Origin |
 
-4. 해당 Cloudflare 계정에 범위를 한정한 토큰을 발급한다. Workers Scripts 편집과 D1 편집 권한이 필요하다. GitHub **Settings → Environments → production → Environment secrets**에 `CLOUDFLARE_API_TOKEN`을 등록한다. `VITE_JLPT_API_URL`은 프런트엔드로 공개되는 URL이다. 토큰은 비밀 저장소에만 저장한다.
-5. `development` 환경에 `DEV_CLOUDFLARE_ACCOUNT_ID`, `DEV_D1_DATABASE_NAME`, `DEV_D1_DATABASE_ID`, `DEV_WORKER_NAME`과 환경 Secret `CLOUDFLARE_API_TOKEN`을 등록한다. Vite 기반 `dev`는 개발 Worker의 `DB`가 지정한 개발 D1에 바인딩돼 있어야 한다. `JLPT_PREVIEW_API_URL`과 `PAGE_ORIGIN`은 저장소 Variables에서 읽는다. 운영·개발 Pages는 같은 Origin을 사용한다.
+4. 해당 Cloudflare 계정에 범위를 한정한 토큰을 발급한다. Workers Scripts 편집과 D1 편집 권한이 필요하다. GitHub **Settings → Environments → production → Environment secrets**에 `CLOUDFLARE_API_TOKEN`을 등록한다. `PUBLIC_JLPT_API_URL`은 프런트엔드로 공개되는 URL이다. 토큰은 비밀 저장소에만 저장한다.
+5. `development` 환경에 `DEV_CLOUDFLARE_ACCOUNT_ID`, `DEV_D1_DATABASE_NAME`, `DEV_D1_DATABASE_ID`, `DEV_WORKER_NAME`과 환경 Secret `CLOUDFLARE_API_TOKEN`을 등록한다. 번들 빌드 기반 `dev`는 개발 Worker의 `DB`가 지정한 개발 D1에 바인딩돼 있어야 한다. `JLPT_PREVIEW_API_URL`과 `PAGE_ORIGIN`은 저장소 Variables에서 읽는다. 운영·개발 Pages는 같은 Origin을 사용한다.
 6. 로컬에서는 `KimJaeGeun` 운영값을 `.env.kimjaegeun.production`에, 개발값을 `.env.dev`에 둔다. 개발 파일에 `JLPT_DEPLOY_TARGET=development`와 `JLPT_PREVIEW_API_URL`을 설정한다. `JLPT_PROTECTED_API_URL`과 `JLPT_PROTECTED_D1_ID`에는 운영값을 비교 기준으로 넣는다. GitHub Actions는 환경별 Variables와 Secrets를 읽는다. `kimjs37`용 `.env`는 해당 저장소 배포에 사용한다.
 
 ## 배포 실행과 확인
@@ -45,7 +45,7 @@
 
 ```sh
 npm ci
-npm --prefix api ci
+npm --prefix BE ci
 npm run verify:release
 ```
 
@@ -56,16 +56,21 @@ node --env-file=.env.local scripts/deploy-worker.mjs --dry-run
 node --env-file=.env.dev scripts/deploy-worker.mjs --dry-run
 ```
 
-브라우저까지 확인하려면 터미널을 나누어 실행한다.
-
-```sh
-cd api
-npx wrangler d1 migrations apply DB --local
-npx wrangler dev --port 8787 --var PAGE_ORIGIN:http://localhost:5173
-```
+로컬에서 두 서비스를 함께 시작하려면 저장소 루트에서 다음 명령을 실행한다.
 
 ```sh
 npm run dev
 ```
 
-`http://localhost:5173`에서 계정 생성·인증, 학습 기록 저장·복구, 강제 새로고침 후 재로그인, 계정 분리와 풀이 흐름을 확인한다. 로컬 D1은 운영 D1과 별도로 유지된다.
+로컬 D1에 미적용 마이그레이션을 적용한 뒤 React(`http://localhost:5173`)와 Worker(`http://localhost:8787`)를 함께 시작한다. 한 프로세스가 실패하거나 `Ctrl+C`로 종료하면 함께 실행된 프로세스도 종료한다. 기존 로컬 D1 저장 파일은 `BE/.wrangler/`에 두며 원격 D1과 분리된다.
+
+개별 실행이 필요하면 각각 다음 명령을 사용한다.
+
+```sh
+npm run dev:fe
+npm run dev:be
+```
+
+Bun 1.3.6은 저장소 루트에서 환경 설정을 읽는다. `npm run dev`는 로컬 Worker 주소를 사용한다. FE 단독 실행이나 빌드에서 API를 지정하려면 루트 환경 파일 또는 실행 환경에 공개 변수 `PUBLIC_JLPT_API_URL`을 설정한다. 기존 `VITE_JLPT_API_URL`도 호환값으로 읽는다. 로컬 환경 파일은 Git에서 제외하며 공유할 변수 목록은 `.env.example`에 기록한다.
+
+`http://localhost:5173`에서 계정 생성·인증, 학습 기록 저장·복구, 강제 새로고침 후 재로그인, 계정 분리와 풀이 흐름을 확인한다.
