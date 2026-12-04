@@ -141,19 +141,21 @@ jobs:
         with:
           node-version: '24'
       - run: npm --prefix BE ci
-      - name: Verify D1, apply migrations, deploy Worker and check API
+      - name: Verify D1 and R2, apply migrations, deploy Worker and check API
         env:
           JLPT_DEPLOY_TARGET: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID || vars.DEV_CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ github.ref == 'refs/heads/main' && vars.D1_DATABASE_ID || vars.DEV_D1_DATABASE_ID }}
           D1_DATABASE_NAME: ${{ github.ref == 'refs/heads/main' && vars.D1_DATABASE_NAME || vars.DEV_D1_DATABASE_NAME }}
+          SUGGESTIONS_R2_BUCKET: ${{ vars[github.ref == 'refs/heads/main' && 'SUGGESTIONS_R2_BUCKET' || 'DEV_SUGGESTIONS_R2_BUCKET'] }}
           WORKER_NAME: ${{ github.ref == 'refs/heads/main' && vars.WORKER_NAME || vars.DEV_WORKER_NAME }}
           PAGE_ORIGIN: ${{ vars.PAGE_ORIGIN }}
           JLPT_PRODUCTION_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
           JLPT_PREVIEW_API_URL: ${{ vars.JLPT_PREVIEW_API_URL }}
           JLPT_PROTECTED_API_URL: ${{ vars.JLPT_PRODUCTION_API_URL }}
           JLPT_PROTECTED_D1_ID: ${{ vars.D1_DATABASE_ID }}
+          JLPT_PROTECTED_R2_BUCKET: ${{ vars[github.ref == 'refs/heads/main' && 'DEV_SUGGESTIONS_R2_BUCKET' || 'SUGGESTIONS_R2_BUCKET'] }}
         run: node scripts/deploy-worker.mjs
 
   pages:

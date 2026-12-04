@@ -18,3 +18,7 @@ PAGE_ORIGIN = "https://YOUR_GITHUB_USERNAME.github.io"
 binding = "DB"
 database_name = "jlpt-study-progress"
 database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "SUGGESTION_IMAGES"
+bucket_name = "jlpt-suggestions-local"

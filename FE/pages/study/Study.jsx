@@ -71,6 +71,7 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
           <p className="small muted" style={{ lineHeight: 1.8, margin: 0 }}>
             등급별 어휘 1,000문항, 문법·독해 각 500문항의 연습 문제입니다. <a href="./question-bank-notice.txt">문제은행 출처</a>
           </p>
+          <a className="secondary suggestions-entry" href="#suggestions">건의게시판</a>
         </Panel>
       </aside>
     </div>

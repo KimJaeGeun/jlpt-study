@@ -26,28 +26,33 @@ function request(url, options = {}) {
 
 export async function verifyApi(api, origin) {
   await retry(async () => {
-    const url = api + '/api/progress';
-    const preflight = await request(url, {
-      method: 'OPTIONS',
-      headers: { Origin: origin, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization,content-type' },
-    });
-    if (preflight.status !== 204 || preflight.headers.get('access-control-allow-origin') !== origin ||
-        !/\bPUT\b/.test(preflight.headers.get('access-control-allow-methods') ?? '') ||
-        !/\bauthorization\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '') ||
-        !/\bcontent-type\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '')) {
-      throw new Error('Worker CORS preflight failed.');
-    }
-    const unauthorized = await request(url, { headers: { Origin: origin } });
-    if (unauthorized.status !== 401 || unauthorized.headers.get('access-control-allow-origin') !== origin ||
-        typeof (await unauthorized.json()).error !== 'string') {
-      throw new Error('Worker did not return the expected unauthenticated API response.');
-    }
-    const blocked = await request(url, { headers: { Origin: 'https://jlpt-invalid.example' } });
-    if (blocked.status !== 403 || blocked.headers.has('access-control-allow-origin')) {
-      throw new Error('Worker did not block a disallowed Origin.');
-    }
+    await verifyAuthenticatedRoute(api + '/api/progress', origin, 'PUT');
+    await verifyAuthenticatedRoute(api + '/api/suggestions', origin, 'DELETE', api + '/api/suggestions/00000000-0000-0000-0000-000000000000');
   });
   console.log('Worker HTTP and CORS checks passed.');
+}
+
+async function verifyAuthenticatedRoute(url, origin, method, preflightUrl = url) {
+  const preflight = await request(preflightUrl, {
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': 'authorization,content-type' },
+  });
+  const methods = (preflight.headers.get('access-control-allow-methods') ?? '').split(',').map(value => value.trim());
+  if (preflight.status !== 204 || preflight.headers.get('access-control-allow-origin') !== origin ||
+      !methods.includes(method) ||
+      !/\bauthorization\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '') ||
+      !/\bcontent-type\b/i.test(preflight.headers.get('access-control-allow-headers') ?? '')) {
+    throw new Error(`Worker CORS preflight failed for ${preflightUrl}.`);
+  }
+  const unauthorized = await request(url, { headers: { Origin: origin } });
+  if (unauthorized.status !== 401 || unauthorized.headers.get('access-control-allow-origin') !== origin ||
+      typeof (await unauthorized.json()).error !== 'string') {
+    throw new Error(`Worker did not return the expected unauthenticated response for ${url}.`);
+  }
+  const blocked = await request(url, { headers: { Origin: 'https://jlpt-invalid.example' } });
+  if (blocked.status !== 403 || blocked.headers.has('access-control-allow-origin')) {
+    throw new Error(`Worker did not block a disallowed Origin for ${url}.`);
+  }
 }
 
 async function verifyPage(base, revision, requireNotice) {

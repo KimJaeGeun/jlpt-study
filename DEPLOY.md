@@ -14,13 +14,15 @@
 | `CLOUDFLARE_ACCOUNT_ID` | 대상 Cloudflare 계정 ID |
 | `D1_DATABASE_NAME` | 실제 운영 DB 이름. 예를 들어 `jlpt-study-progress` |
 | `D1_DATABASE_ID` | 해당 계정에서 확인한 운영 DB ID |
+| `SUGGESTIONS_R2_BUCKET` | 운영 Worker에 연결할 비공개 건의 이미지 버킷 이름 |
+| `DEV_SUGGESTIONS_R2_BUCKET` | 개발 Worker에 연결할 별도의 비공개 건의 이미지 버킷 이름 |
 | `WORKER_NAME` | 실제 운영 Worker 이름. 예를 들어 `jlpt-study-progress` |
 | `JLPT_PRODUCTION_API_URL` | `https://<WORKER_NAME>.<계정-서브도메인>.workers.dev` |
 | `JLPT_PREVIEW_API_URL` | 번들 빌드 기반 `dev`가 있을 때 같은 계정의 별도 Worker HTTPS Origin |
 
-4. 해당 Cloudflare 계정에 범위를 한정한 토큰을 발급한다. Workers Scripts 편집과 D1 편집 권한이 필요하다. GitHub **Settings → Environments → production → Environment secrets**에 `CLOUDFLARE_API_TOKEN`을 등록한다. `PUBLIC_JLPT_API_URL`은 프런트엔드로 공개되는 URL이다. 토큰은 비밀 저장소에만 저장한다.
+4. 대상 Cloudflare 계정의 R2에서 환경별 버킷을 미리 생성한다. 각 버킷의 Public Development URL과 Custom Domains를 비활성화한다. 같은 계정에 범위를 한정한 배포 토큰에 Workers Scripts 편집, D1 편집, Workers R2 Storage 읽기 권한을 부여한다. GitHub **Settings → Environments → production → Environment secrets**에 `CLOUDFLARE_API_TOKEN`을 등록한다. `PUBLIC_JLPT_API_URL`은 프런트엔드로 공개되는 URL이다. 토큰은 비밀 저장소에만 저장한다. [Cloudflare R2 공개 접근 설정](https://developers.cloudflare.com/r2/buckets/public-buckets/)
 5. `development` 환경에 `DEV_CLOUDFLARE_ACCOUNT_ID`, `DEV_D1_DATABASE_NAME`, `DEV_D1_DATABASE_ID`, `DEV_WORKER_NAME`과 환경 Secret `CLOUDFLARE_API_TOKEN`을 등록한다. 번들 빌드 기반 `dev`는 개발 Worker의 `DB`가 지정한 개발 D1에 바인딩돼 있어야 한다. `JLPT_PREVIEW_API_URL`과 `PAGE_ORIGIN`은 저장소 Variables에서 읽는다. 운영·개발 Pages는 같은 Origin을 사용한다.
-6. 로컬에서는 `KimJaeGeun` 운영값을 `.env.kimjaegeun.production`에, 개발값을 `.env.dev`에 둔다. 개발 파일에 `JLPT_DEPLOY_TARGET=development`와 `JLPT_PREVIEW_API_URL`을 설정한다. `JLPT_PROTECTED_API_URL`과 `JLPT_PROTECTED_D1_ID`에는 운영값을 비교 기준으로 넣는다. GitHub Actions는 환경별 Variables와 Secrets를 읽는다. `kimjs37`용 `.env`는 해당 저장소 배포에 사용한다.
+6. 로컬에서는 `KimJaeGeun` 운영값을 `.env.kimjaegeun.production`에, 개발값을 `.env.dev`에 둔다. 각 파일의 `SUGGESTIONS_R2_BUCKET`에는 해당 환경의 버킷 이름을 넣는다. 두 환경의 버킷이 모두 설정되면 `JLPT_PROTECTED_R2_BUCKET`에 반대쪽 버킷 이름을 넣어 중복 사용을 방지한다. 개발 파일에는 `JLPT_DEPLOY_TARGET=development`, `JLPT_PREVIEW_API_URL`과 운영값을 비교할 `JLPT_PROTECTED_API_URL`, `JLPT_PROTECTED_D1_ID`를 넣는다. GitHub Actions는 환경별 Variables와 Secrets를 읽는다. `kimjs37`용 `.env`는 해당 저장소 배포에 사용한다.
 
 ## 배포 실행과 확인
 
@@ -33,13 +35,15 @@
 1. 잠금 파일로 의존성을 설치하고 단위 테스트, 전체 한국어 해설 엄격 감사, React·NestJS 빌드를 실행한다.
 2. 게시할 운영 및 개발 파일을 준비하고 각 브랜치의 SHA를 `release.txt`에 기록한다.
 3. 공개 환경값에서 임시 Wrangler 설정을 만들고 Worker 번들과 로컬 D1 마이그레이션을 검증한다.
-4. 실제 계정의 Workers 서브도메인, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
-5. Worker를 배포한 뒤 `DB` 바인딩과 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
+4. 실제 계정의 Workers 서브도메인, R2의 공개 접근 설정, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+5. Worker를 배포한 뒤 `DB`, `SUGGESTION_IMAGES` 바인딩과 학습 기록·건의게시판 API의 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
 6. 대상 Worker 응답과 두 Pages 경로의 정적 파일·문제은행 출처·게시 커밋을 확인한다. 운영 통합 검증 시 별도 테스트 계정으로 가입·재로그인, 두 계정의 기록 분리, 100→101번째 문제 전환과 보기 해설을 확인한다.
 
 원격 변경 단계가 실패하면 이후 단계는 중단된다. Worker 또는 DB가 먼저 변경된 경우 Actions 로그와 실제 버전을 확인한다. Worker 복구는 Cloudflare Deployments에서 이전 정상 버전을 선택한다. Pages 복구는 검증된 커밋으로 되돌린 뒤 워크플로를 실행한다. D1 복원은 복구 북마크 이후 기록에 영향을 주므로 데이터 보존 범위를 확인한 별도 작업으로 처리한다.
 
 운영 D1의 기존 `0001_accounts.sql` 정의를 유지하고 `0002_auth_limits.sql`에서 요청 제한 테이블을 추가한다. 새 계정은 Workers의 PBKDF2 구현과 호환되는 100,000회 해시를 기록한다. 이전 Worker의 150,000회 해시가 있는 계정을 이관할 때는 대상 런타임의 지원 여부를 먼저 확인한다. [workerd PBKDF2 제한](https://github.com/cloudflare/workerd/issues/1346)
+
+`0003_suggestions.sql`은 건의글 테이블을 추가한다. 첨부 이미지는 R2의 `suggestions/<건의글 ID>` 객체로 저장되며 로그인 세션을 확인한 Worker가 제공한다. D1 복원 시 복원된 건의글의 이미지가 R2에 존재하는지 별도로 확인한다.
 
 ## 로컬 검증
 
@@ -62,7 +66,9 @@ node --env-file=.env.dev scripts/deploy-worker.mjs --dry-run
 npm run dev
 ```
 
-로컬 D1에 미적용 마이그레이션을 적용한 뒤 React(`http://localhost:5173`)와 Worker(`http://localhost:8787`)를 함께 시작한다. 한 프로세스가 실패하거나 `Ctrl+C`로 종료하면 함께 실행된 프로세스도 종료한다. 기존 로컬 D1 저장 파일은 `BE/.wrangler/`에 두며 원격 D1과 분리된다.
+로컬 D1에 미적용 마이그레이션을 적용한 뒤 React(`http://localhost:5173`)와 Worker(`http://localhost:8787`)를 함께 시작한다. 한 프로세스가 실패하거나 `Ctrl+C`로 종료하면 함께 실행된 프로세스도 종료한다. 로컬 D1과 모의 R2 저장 파일은 `BE/.wrangler/`에 두며 원격 저장소와 분리된다.
+
+건의게시판을 검증할 때는 두 테스트 계정으로 20개 단위 페이지네이션, 이미지 첨부 경계(5,000,000바이트), 다른 계정의 삭제 거부, 작성자의 삭제, 로그아웃 후 목록·이미지 차단, 학습 화면 복귀를 확인한다.
 
 개별 실행이 필요하면 각각 다음 명령을 사용한다.
 

@@ -19,6 +19,11 @@ function setting(name, pattern) {
 const account = setting('CLOUDFLARE_ACCOUNT_ID', /^[a-f0-9]{32}$/);
 const database = setting('D1_DATABASE_ID', /^(?!00000000-0000-0000-0000-000000000000$)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
 const databaseName = setting('D1_DATABASE_NAME', /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/);
+const r2BucketPattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const bucket = setting('SUGGESTIONS_R2_BUCKET', r2BucketPattern);
+if (env.JLPT_PROTECTED_R2_BUCKET && bucket === setting('JLPT_PROTECTED_R2_BUCKET', r2BucketPattern)) {
+  throw new Error('Development and production must use separate R2 buckets.');
+}
 const worker = setting('WORKER_NAME', /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 const origin = httpsOrigin(env.PAGE_ORIGIN, 'PAGE_ORIGIN');
 const target = env.JLPT_DEPLOY_TARGET ?? 'production';
@@ -44,7 +49,7 @@ function configure(key, value, source) {
   return source.replace(field, () => `${key} = ${JSON.stringify(value)}`);
 }
 
-const configured = Object.entries({ name: worker, database_id: database, database_name: databaseName, PAGE_ORIGIN: origin })
+const configured = Object.entries({ name: worker, database_id: database, database_name: databaseName, bucket_name: bucket, PAGE_ORIGIN: origin })
   .reduce((config, [key, value]) => configure(key, value, config), template);
 const cfg = join(backendDir, `wrangler.deploy-${process.pid}.toml`);
 const temp = mkdtempSync(join(tmpdir(), 'jlpt-deploy-'));
@@ -72,12 +77,24 @@ async function cloudflare(path) {
   return result.result;
 }
 
-async function workerDatabase(name) {
+async function workerBindings(name) {
   const { bindings } = await cloudflare(`workers/scripts/${name}/settings`);
   const binding = bindings?.find(item => item.type === 'd1' && item.name === 'DB');
   const id = binding?.database_id ?? binding?.id;
   if (!id) throw new Error(`Could not verify the DB binding for Worker ${name}.`);
-  return id;
+  const r2 = bindings.find(item => item.type === 'r2_bucket' && item.name === 'SUGGESTION_IMAGES');
+  return { databaseId: id, bucketName: r2?.bucket_name };
+}
+
+async function verifyPrivateBucket() {
+  const resource = `r2/buckets/${bucket}`;
+  const [managed, custom] = await Promise.all([
+    cloudflare(resource + '/domains/managed'),
+    cloudflare(resource + '/domains/custom'),
+  ]);
+  if (managed.enabled !== false || !Array.isArray(custom.domains) || custom.domains.some(domain => domain.enabled)) {
+    throw new Error('The suggestion image bucket must have public access disabled.');
+  }
 }
 
 function schema(location) {
@@ -106,7 +123,7 @@ try {
   const local = ['--local', '--persist-to', join(temp, 'd1')];
   wrangler(['d1', 'migrations', 'apply', 'DB', ...local]);
   const expected = schema(local);
-  if (!expected.has('account_study_progress')) throw new Error('Expected account schema was not generated.');
+  if (!expected.has('account_study_progress') || !expected.has('suggestions')) throw new Error('Expected application schema was not generated.');
   if (!dryRun) {
     const remote = await cloudflare(`d1/database/${database}`);
     if (remote.uuid !== database || remote.name !== databaseName) throw new Error('Configured D1 ID and name differ from the account resource.');
@@ -114,8 +131,12 @@ try {
     if (!subdomain || api !== `https://${worker}.${subdomain}.workers.dev`) {
       throw new Error(`${apiSetting} does not match the configured account and Worker name.`);
     }
-    if (development && await workerDatabase(worker) !== database) {
-      throw new Error('The existing development Worker is bound to a different D1 database.');
+    await verifyPrivateBucket();
+    if (development) {
+      const existing = await workerBindings(worker);
+      if (existing.databaseId !== database || (existing.bucketName && existing.bucketName !== bucket)) {
+        throw new Error('The existing development Worker is bound to a different D1 database or R2 bucket.');
+      }
     }
     checkSchema(expected, schema(['--remote']), false);
     const { bookmark } = JSON.parse(wrangler(['d1', 'time-travel', 'info', 'DB', '--json'], true));
@@ -124,7 +145,10 @@ try {
     wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']);
     checkSchema(expected, schema(['--remote']), true);
     wrangler(['deploy']);
-    if (await workerDatabase(worker) !== database) throw new Error('The deployed Worker has an unexpected D1 binding.');
+    const deployed = await workerBindings(worker);
+    if (deployed.databaseId !== database || deployed.bucketName !== bucket) {
+      throw new Error('The deployed Worker has an unexpected D1 or R2 binding.');
+    }
     await verifyApi(api, origin);
   }
 } finally {
