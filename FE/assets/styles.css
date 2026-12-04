@@ -33,3 +33,35 @@ footer{text-align:center;color:#9aa4b5;font-size:11px;margin:22px 0}
 .batch-complete{background:#effaf5;color:var(--green);padding:12px;border-radius:10px;font-size:14px;font-weight:700}
 
 .meaning-unverified { color: #9a5210; font-size: .85em; }
+
+.suggestions-entry { display: inline-block; margin-top: 12px; text-decoration: none; }
+.suggestions { margin-top: 18px; scroll-margin-top: 14px; }
+.suggestions-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.suggestions-header a { display: inline-block; margin-bottom: 7px; color: #2549ab; font-size: 14px; }
+.suggestions .primary { flex: initial; }
+.suggestions button:disabled { opacity: .45; cursor: not-allowed; }
+.suggestions .error { color: #b42231; }
+.suggestions-table { width: 100%; border-collapse: collapse; text-align: left; }
+.suggestions-table th, .suggestions-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); }
+.suggestions-table th:last-child { width: 12em; }
+.suggestions-table td:last-child { font-size: 13px; }
+.suggestions-table td span { display: inline-block; margin-left: 8px; }
+.suggestion-title { padding: 4px 0; color: #2549ab; background: transparent; font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.suggestion-title:hover { text-decoration: underline; }
+.suggestions-pagination, .suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.suggestions-pagination { justify-content: center; }
+.suggestion-form { max-width: 700px; display: grid; gap: 8px; }
+.suggestion-form h3, .suggestion-form p { margin: 0; }
+.suggestion-form label { margin-top: 6px; font-weight: 700; }
+.suggestion-form input, .suggestion-form textarea { min-width: 0; color: var(--ink); font: inherit; }
+.suggestion-form input:not([type=file]), .suggestion-form textarea { padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+.suggestion-form textarea { resize: vertical; }
+.suggestion-detail h3, .suggestion-body { overflow-wrap: anywhere; }
+.suggestion-detail h3 { margin-bottom: 6px; }
+.suggestion-body { white-space: pre-wrap; line-height: 1.65; }
+.suggestion-image { display: block; max-width: 100%; max-height: 540px; object-fit: contain; }
+.suggestion-danger { padding: 12px 17px; border-radius: 11px; background: #b42231; color: #fff; font-weight: 750; }
+@media (max-width: 520px) {
+  .suggestions-table th:last-child { width: 8em; }
+  .suggestions-table th, .suggestions-table td { padding-inline: 4px; }
+}

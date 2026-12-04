@@ -34,12 +34,14 @@
 2. 게시할 운영 및 개발 파일을 준비하고 각 브랜치의 SHA를 `release.txt`에 기록한다.
 3. 공개 환경값에서 임시 Wrangler 설정을 만들고 Worker 번들과 로컬 D1 마이그레이션을 검증한다.
 4. 실제 계정의 Workers 서브도메인, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
-5. Worker를 배포한 뒤 `DB` 바인딩과 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
+5. Worker를 배포한 뒤 `DB` 바인딩과 학습 기록·건의게시판 API의 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
 6. 대상 Worker 응답과 두 Pages 경로의 정적 파일·문제은행 출처·게시 커밋을 확인한다. 운영 통합 검증 시 별도 테스트 계정으로 가입·재로그인, 두 계정의 기록 분리, 100→101번째 문제 전환과 보기 해설을 확인한다.
 
 원격 변경 단계가 실패하면 이후 단계는 중단된다. Worker 또는 DB가 먼저 변경된 경우 Actions 로그와 실제 버전을 확인한다. Worker 복구는 Cloudflare Deployments에서 이전 정상 버전을 선택한다. Pages 복구는 검증된 커밋으로 되돌린 뒤 워크플로를 실행한다. D1 복원은 복구 북마크 이후 기록에 영향을 주므로 데이터 보존 범위를 확인한 별도 작업으로 처리한다.
 
 운영 D1의 기존 `0001_accounts.sql` 정의를 유지하고 `0002_auth_limits.sql`에서 요청 제한 테이블을 추가한다. 새 계정은 Workers의 PBKDF2 구현과 호환되는 100,000회 해시를 기록한다. 이전 Worker의 150,000회 해시가 있는 계정을 이관할 때는 대상 런타임의 지원 여부를 먼저 확인한다. [workerd PBKDF2 제한](https://github.com/cloudflare/workerd/issues/1346)
+
+`0003_suggestions.sql`과 `0004_suggestion_images.sql`은 건의글과 이미지를 각 환경의 기존 D1에 저장한다. 이미지당 5,000,000바이트, 첨부 전체 원본 기준 50,000,000바이트 한도를 적용한다. 이미지는 행당 크기 제한에 맞게 나눠 저장한다. 첨부 공간이 차면 새 이미지 첨부 요청을 거절하고 텍스트 건의를 계속 받는다. 게시물을 삭제하면 연결된 이미지 행을 함께 삭제한다. [D1 한도](https://developers.cloudflare.com/d1/platform/limits/)
 
 ## 로컬 검증
 
@@ -63,6 +65,8 @@ npm run dev
 ```
 
 로컬 D1에 미적용 마이그레이션을 적용한 뒤 React(`http://localhost:5173`)와 Worker(`http://localhost:8787`)를 함께 시작한다. 한 프로세스가 실패하거나 `Ctrl+C`로 종료하면 함께 실행된 프로세스도 종료한다. 기존 로컬 D1 저장 파일은 `BE/.wrangler/`에 두며 원격 D1과 분리된다.
+
+건의게시판 검증에서는 테스트 계정 두 개로 20개 단위 페이지네이션, 5 MB 첨부 저장·조회, 첨부 전체 용량 도달 시 텍스트 등록, 작성자 삭제와 공간 회수, 로그아웃 후 목록·이미지 차단, 학습 화면 복귀를 확인한다.
 
 개별 실행이 필요하면 각각 다음 명령을 사용한다.
 

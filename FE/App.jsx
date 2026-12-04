@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Button, Panel } from "./components/common.jsx";
 import { AccountForm } from "./pages/account/AccountForm.jsx";
 import { loadQuestionBank } from "./data/question-bank/bank.js";
@@ -9,6 +9,7 @@ import { localLegacyRecord } from "./storage/legacy-record.js";
 
 const loadStudy = () => import("./pages/study/Study.jsx").then(({ Study }) => ({ default: Study }));
 const Study = lazy(loadStudy);
+const Suggestions = lazy(() => import("./pages/suggestions/Suggestions.jsx"));
 
 export function App() {
   const [name, setName] = useState("");
@@ -19,8 +20,15 @@ export function App() {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
+  const [showSuggestions, setShowSuggestions] = useState(() => location.hash === "#suggestions");
   const [status, setStatus] = useState({ message: "회원가입 또는 로그인하면 계정의 학습 기록을 이어서 공부할 수 있어요." });
   const level = session?.profile.level ?? "N2";
+
+  useEffect(() => {
+    const syncPage = () => setShowSuggestions(location.hash === "#suggestions");
+    window.addEventListener("hashchange", syncPage);
+    return () => window.removeEventListener("hashchange", syncPage);
+  }, []);
 
   useEffect(() => {
     const auth = readSession();
@@ -37,6 +45,13 @@ export function App() {
     activeSession.current = next;
     setSession(next);
   }
+
+  const expireSession = useCallback(token => {
+    if (activeSession.current?.token !== token) return;
+    writeSession(null);
+    updateSession(null);
+    setStatus({ message: "로그인 세션이 만료됐어요. 다시 로그인해 주세요.", error: true });
+  }, []);
 
   async function run(message, operation, fallback, restoringSession = false) {
     pending.current = true;
@@ -168,7 +183,7 @@ export function App() {
         onToggle={() => { setRegister(!register); setPassword(""); }}
       />}
       <p className={status.error ? "muted error" : "muted"} id="profileStatus" role="status">{status.message}</p>
-      {session?.profile.solved === 0 && <details id="legacyImport" className="profile__import">
+      {!showSuggestions && session?.profile.solved === 0 && <details id="legacyImport" className="profile__import">
         <summary>이전 브라우저 기록 가져오기</summary>
         {localLegacyRecord() && <Button variant="secondary" id="importLocal" disabled={busy}
           onClick={() => saveLegacy(localLegacyRecord())}>이 브라우저의 기록 가져오기</Button>}
@@ -176,7 +191,11 @@ export function App() {
         <input id="importFile" type="file" accept=".json,application/json" disabled={busy} onChange={readLegacyFile} />
       </details>}
     </Panel>
-    {session && <Suspense fallback={null}><Study profile={session.profile} busy={busy}
+    {showSuggestions && <Suspense fallback={<p role="status">건의게시판을 여는 중이에요.</p>}>
+      {session ? <Suggestions key={session.token} token={session.token} onUnauthorized={expireSession} /> :
+        !restoring && <Panel><p>로그인하면 건의게시판을 이용할 수 있어요.</p><a href="#">학습 화면</a></Panel>}
+    </Suspense>}
+    {session && !showSuggestions && <Suspense fallback={null}><Study profile={session.profile} busy={busy}
       onPosition={(view, level, action) => {
         if (!pending.current) save(changePosition(activeSession.current.profile, view, level, action));
       }}

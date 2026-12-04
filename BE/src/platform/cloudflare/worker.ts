@@ -10,16 +10,19 @@ const app = await NestFactory.create(AppModule, { bodyParser: false, abortOnErro
 app.getHttpAdapter().getInstance().disable("x-powered-by");
 await app.listen(port);
 const server = httpServerHandler({ port });
+const existingRoutes = ["/api/progress", "/api/register", "/api/login", "/api/logout"];
+const suggestionRoute = /^\/api\/suggestions(?:\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/image)?)?$/;
 
 export default {
   async fetch(request: Request): Promise<Response> {
-    if (!["/api/progress", "/api/register", "/api/login", "/api/logout"].includes(new URL(request.url).pathname)) return new Response("Not found", { status: 404 });
+    const path = new URL(request.url).pathname;
+    if (!existingRoutes.includes(path) && !suggestionRoute.test(path)) return new Response("Not found", { status: 404 });
     const origin = request.headers.get("Origin");
     if (!origin || origin !== env.PAGE_ORIGIN) return new Response("Forbidden", { status: 403 });
 
     const cors = {
       "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, PUT, POST, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Vary": "Origin",
     };

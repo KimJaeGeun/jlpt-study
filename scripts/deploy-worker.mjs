@@ -107,6 +107,9 @@ try {
   wrangler(['d1', 'migrations', 'apply', 'DB', ...local]);
   const expected = schema(local);
   if (!expected.has('account_study_progress')) throw new Error('Expected account schema was not generated.');
+  if (!expected.has('suggestions') || !expected.has('suggestion_image_chunks')) {
+    throw new Error('Expected suggestion and attachment schema was not generated.');
+  }
   if (!dryRun) {
     const remote = await cloudflare(`d1/database/${database}`);
     if (remote.uuid !== database || remote.name !== databaseName) throw new Error('Configured D1 ID and name differ from the account resource.');
