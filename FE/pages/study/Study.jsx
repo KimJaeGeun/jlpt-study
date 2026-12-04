@@ -64,7 +64,7 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
             ["정답", `${correct}문제`, "totalCorrect"], ["오답 노트", `${mistakeCount}문제`, "wrongTotal"],
             ["선택 등급", level, "currentLevel"],
           ]} />
-          <Button variant="secondary" id="resetAccuracy" disabled={busy} onClick={onResetAccuracy}>정답률 초기화</Button>
+          <Button variant="secondary" id="resetAccuracy" disabled={busy} onClick={onResetAccuracy}>풀이 기록 초기화</Button>
         </Panel>
         <Panel className="sidebox">
           <h3>문제은행 안내</h3>

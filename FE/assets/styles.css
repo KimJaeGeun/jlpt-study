@@ -25,9 +25,7 @@ footer{text-align:center;color:#9aa4b5;font-size:11px;margin:22px 0}
 .profile__import{margin-top:10px;font-size:14px}.profile__import summary{cursor:pointer}
 .profile__import button,.profile__import input{margin-top:10px}.profile button:disabled{opacity:.45;cursor:not-allowed}
 [hidden]{display:none!important}
-.profile .error{color:#b42231}.spinner{display:inline-block;width:1rem;height:1rem;margin-top:12px;border:2px solid #cad6f7;border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+.profile .error{color:#b42231}
 #resetAccuracy{margin-top:10px}
 .profile input[type=password]{color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:min(100%,230px)}
 .account-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.account-bar h2{font-size:17px}
