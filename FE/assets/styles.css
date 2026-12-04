@@ -82,7 +82,8 @@ footer{text-align:center;color:#9aa4b5;font-size:11px;margin:22px 0}
   .suggestions-table th, .suggestions-table td { padding-inline: 4px; }
 }
 
-a.tab { display: inline-block; text-decoration: none; }
+.tab { display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; text-align: center; }
+a.tab { text-decoration: none; }
 a.tab:hover { border-color: var(--blue); }
 .study-overview { display: grid; gap: 16px; }
 .study-overview-signin { margin-top: 18px; }
@@ -100,6 +101,20 @@ a.tab:hover { border-color: var(--blue); }
 .study-progress-value { min-width: 0; display: grid; gap: 5px; color: #46536b; }
 .study-progress-value progress { display: block; width: 100%; height: 7px; accent-color: var(--blue); }
 .study-cycle { display: block; font-weight: 500; }
+.study-weak-badge { display: inline-block; margin-inline-start: 6px; padding: 2px 6px; border-radius: 999px; background: #fff1ea; color: #a23a20; font-size: 11px; white-space: nowrap; }
+.daily-study-today { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 18px; padding: 12px 14px; border-radius: 11px; background: var(--blue2); color: #213b7c; }
+.daily-study-today time { display: block; margin-top: 3px; font-size: 12px; }
+.daily-study-today dl { display: flex; align-items: baseline; gap: 6px; margin: 0; }
+.daily-study-today dt { font-size: 13px; }
+.daily-study-today dd { margin: 0; font-weight: 750; }
+.daily-study-chart canvas { display: block; width: 100%; height: clamp(190px, 29vw, 255px); }
+.daily-study-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 6px; padding: 0; list-style: none; color: #46536b; font-size: 13px; }
+.daily-study-legend li { display: flex; align-items: center; gap: 7px; }
+.daily-study-legend li::before { content: ""; width: 19px; border-top: 2px solid var(--blue); }
+.daily-study-legend .legend-correct::before { border-color: var(--green); border-top-style: dashed; }
+.daily-study-values { margin-top: 8px; }
+.daily-study-values summary { width: fit-content; cursor: pointer; color: #2549ab; font-size: 14px; font-weight: 700; }
+.daily-study-values table { margin-top: 8px; }
 .study-daily-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-top: 16px; }
 .study-overview-error { color: #b42231; }
 @media (max-width: 760px) {

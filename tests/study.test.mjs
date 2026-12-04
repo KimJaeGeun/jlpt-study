@@ -234,6 +234,20 @@ test('overview keeps regular progress and active mistakes separate by level and 
   assert.deepEqual([updated.completed, updated.mistakes], [1, 0]);
 });
 
+test('overview highlights the highest mistake ratios, including ties and empty levels', () => {
+  const profile = restoreProfile({ mistakes: {
+    'N4:vocab': btoa('\x07'),
+    'N4:grammar': btoa('\x03'),
+    'N4:reading': btoa('\x03'),
+    'N5:vocab': btoa('\x01'),
+  } });
+  const weak = level => studyOverview(profile).find(row => row.level === level)
+    .categories.filter(category => category.isWeak).map(category => category.part);
+  assert.deepEqual(weak('N4'), ['grammar', 'reading']);
+  assert.deepEqual(weak('N5'), ['vocab']);
+  assert.deepEqual(weak('N2'), []);
+});
+
 test('legacy import retains dated activity without attributing unknown dates to today', () => {
   const legacy = { solved: 11, correct: 8, wrong: [], today: 3 };
   const dated = importLegacy({ ...legacy, day: '2024-02-29' });

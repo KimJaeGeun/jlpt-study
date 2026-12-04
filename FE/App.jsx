@@ -65,10 +65,10 @@ export function App() {
   }, []);
 
   const token = session?.token;
-  const dailyRevision = session?.dailyRevision;
+  const revision = session?.revision;
   const suggestionRequests = useMemo(() => token ? createSuggestionRequests(token, expireSession) : null, [token, expireSession]);
   const dailyRequests = useMemo(() => token ? createAccountRequests("progress/daily", token, expireSession) : null,
-    [token, expireSession, dailyRevision]);
+    [token, expireSession, revision]);
   const preloadSuggestions = useCallback(() => {
     if (!suggestionRequests) return;
     loadSuggestions().catch(() => {});
@@ -120,7 +120,7 @@ export function App() {
     const [record] = await Promise.all([requestRecord(auth.token), loadQuestionBank()]);
     const profile = restoreProfile(record.state);
     writeSession(auth);
-    updateSession({ username: auth.username, token: auth.token, revision: record.revision, dailyRevision: record.revision, profile });
+    updateSession({ username: auth.username, token: auth.token, revision: record.revision, profile });
     setName(auth.username);
     setStatus({ message: record.revision ? `${auth.username}님의 기록을 불러왔어요.` : `${auth.username}님, 첫 학습을 시작해 보세요.` });
   }
@@ -149,8 +149,7 @@ export function App() {
         body: JSON.stringify({ revision, state: profile, activity }),
       });
       if (activeSession.current?.token !== token) return;
-      updateSession({ ...current, revision: record.revision,
-        dailyRevision: activity === "position" ? current.dailyRevision : record.revision, profile });
+      updateSession({ ...current, revision: record.revision, profile });
       setStatus({ message: `${username}님의 학습 기록이 저장됐어요.` });
     }, "저장에 실패했어요. 같은 동작을 다시 시도해 주세요.");
   }
@@ -184,10 +183,10 @@ export function App() {
     }
   }
 
-  function selectLevel(level) {
+  function selectPosition(view, level, action) {
     const current = activeSession.current;
-    if (!current || pending.current || current.profile.level === level) return;
-    updateSession({ ...current, profile: changePosition(current.profile, current.profile.view, level) });
+    if (!current || pending.current) return;
+    updateSession({ ...current, profile: changePosition(current.profile, view, level, action) });
   }
 
   function resetAccuracy() {
@@ -233,16 +232,14 @@ export function App() {
     </>}
     {route === "progress" && <Suspense fallback={<p role="status">학습현황을 여는 중이에요.</p>}>
       {session ? <StudyOverview key={session.token} profile={session.profile} busy={busy}
-        historyKey={dailyRevision} requests={dailyRequests} onReset={resetAccuracy} /> :
+        historyKey={revision} requests={dailyRequests} onReset={resetAccuracy} /> :
         !restoring && <Panel className="study-overview-signin">
           <p>로그인하면 나의 학습현황을 볼 수 있어요.</p><a className="tab" href="#">학습 화면으로</a>
         </Panel>}
     </Suspense>}
     {session && route === "study" && <Suspense fallback={<p role="status">학습 화면을 여는 중이에요.</p>}><Study profile={session.profile} busy={busy}
-      onPosition={(view, level, action) => {
-        if (!pending.current) save(changePosition(activeSession.current.profile, view, level, action), "position");
-      }}
-      onLevel={selectLevel}
+      onPosition={selectPosition}
+      onLevel={level => selectPosition(undefined, level)}
       onSelect={selectAnswer}
       onAnswer={question => save(submitAnswer(activeSession.current.profile, question), "answer")}
       onOverviewIntent={preloadOverview}
