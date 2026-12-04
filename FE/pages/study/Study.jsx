@@ -1,6 +1,6 @@
 import { Button, Panel, SelectionButtons, ValueList } from "../../components/common.jsx";
 import { labels, levels, questionsById } from "../../data/question-bank/bank.js";
-import { batchInfo, onCurrentDay, previousDay, questionForProfile, reviewPool } from "../../domain/study/model.js";
+import { batchInfo, onCurrentDay, questionForProfile, studySummary } from "../../domain/study/model.js";
 import { Question } from "./Question.jsx";
 
 const studyTabs = [
@@ -9,14 +9,11 @@ const studyTabs = [
 ];
 const studyLevels = levels.map(level => [level, level]);
 
-export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAccuracy, onSuggestionsIntent }) {
+export function Study({ profile, busy, onPosition, onLevel, onSelect, onAnswer, onOverviewIntent, onSuggestionsIntent }) {
   const current = onCurrentDay(profile);
-  const { view, level, checked, today, solved, correct, accuracyBase, exam } = current;
+  const { view, level, checked, today, exam } = current;
   const question = questionForProfile(questionsById.get(current.questionId), current);
-  const attempts = solved - accuracyBase[0];
-  const accuracy = attempts ? Math.round((correct - accuracyBase[1]) / attempts * 100) + "%" : "-";
-  const mistakeCount = reviewPool(current).length;
-  const streak = [current.day, previousDay(current.day)].includes(current.lastStudyDay) ? current.streak : 0;
+  const { accuracy, mistakeCount } = studySummary(current);
   const { batch, sets } = batchInfo(current);
   const total = view === "exam" ? exam?.questions.length || 0 : view === "wrong" ? mistakeCount : 100;
   const completed = view === "exam" ? (exam?.position || 0) + Number(checked) : view === "wrong" ? 0 : batch?.done || 0;
@@ -25,6 +22,8 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
   return <>
     <nav className="tabs" id="studyTabs" inert={busy}>
       <SelectionButtons items={studyTabs} selected={view} onSelect={onPosition} variant="tab" dataAttribute="data-tab" />
+      <a className="tab" href="#progress" onPointerEnter={onOverviewIntent} onFocus={onOverviewIntent}
+        onClick={onOverviewIntent}>나의 학습현황</a>
     </nav>
     <div className="layout" id="study" inert={busy}>
       <Panel as="main">
@@ -53,18 +52,9 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onResetAc
         <Panel className="sidebox">
           <h3>학습 등급 선택</h3>
           <div className="levelgrid" id="levels">
-            <SelectionButtons items={studyLevels} selected={level} onSelect={newLevel => onPosition(view, newLevel)} variant="level" dataAttribute="data-l" />
+            <SelectionButtons items={studyLevels} selected={level} onSelect={onLevel} variant="level" dataAttribute="data-l" />
           </div>
           <p className="small muted" style={{ margin: "11px 0 0" }}>전체 등급을 지원하며 N2가 기본 선택입니다.</p>
-        </Panel>
-        <Panel className="sidebox">
-          <h3>나의 학습 현황</h3>
-          <ValueList rowClass="sideitem" items={[
-            ["연속 학습", `${streak}일`, "streak"], ["누적 풀이", `${solved}문제`, "totalSolved"],
-            ["정답", `${correct}문제`, "totalCorrect"], ["오답 노트", `${mistakeCount}문제`, "wrongTotal"],
-            ["선택 등급", level, "currentLevel"],
-          ]} />
-          <Button variant="secondary" id="resetAccuracy" disabled={busy} onClick={onResetAccuracy}>풀이 기록 초기화</Button>
         </Panel>
         <Panel className="sidebox">
           <h3>문제은행 안내</h3>

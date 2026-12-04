@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/bank.js';
-import { batchInfo, changePosition, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool } from '../FE/domain/study/model.js';
+import { batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool, studyOverview } from '../FE/domain/study/model.js';
 import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 import { questionPrompt } from '../FE/domain/study/question-prompt.js';
 await loadQuestionBank();
@@ -216,4 +216,29 @@ test('reset clears account progress and restores the first question in the activ
   assert.equal(reset.idx, batch.sequence[0]);
   assert.equal(restoreProfile(JSON.parse(JSON.stringify(reset))).questionId, reset.questionId);
   assert.equal(resetStudyProgress({ ...solved, view: 'wrong' }).view, 'vocab');
+});
+
+test('overview keeps regular progress and active mistakes separate by level and category', () => {
+  let profile = answer(changePosition(restoreProfile(null), 'grammar', 'N4'), true);
+  profile = answer(changePosition(profile, 'vocab', 'N2'), true);
+  profile = answer(changePosition(profile, 'exam', 'N1'));
+  const [n4, n2, n1] = ['N4', 'N2', 'N1'].map(level => studyOverview(profile).find(row => row.level === level));
+  assert.deepEqual([n4.completed, n4.total, n4.mistakes], [1, 2000, 1]);
+  assert.deepEqual(n4.categories.map(item => [item.part, item.completed, item.mistakes]), [
+    ['vocab', 0, 0], ['grammar', 1, 1], ['reading', 0, 0],
+  ]);
+  assert.deepEqual([n2.completed, n2.mistakes], [1, 1]);
+  assert.deepEqual([n1.completed, n1.mistakes], [0, 0]);
+  const reviewed = answer(changePosition(profile, 'wrong', 'N4'));
+  const updated = studyOverview(reviewed).find(row => row.level === 'N4');
+  assert.deepEqual([updated.completed, updated.mistakes], [1, 0]);
+});
+
+test('legacy import retains dated activity without attributing unknown dates to today', () => {
+  const legacy = { solved: 11, correct: 8, wrong: [], today: 3 };
+  const dated = importLegacy({ ...legacy, day: '2024-02-29' });
+  assert.deepEqual([dated.day, dated.today, dated.solved, dated.correct], ['2024-02-29', 3, 11, 8]);
+  assert.equal(onCurrentDay(dated).today, 0);
+  assert.equal(importLegacy(legacy).today, 0);
+  assert.equal(importLegacy({ ...legacy, day: '2024-02-30' }).today, 0);
 });

@@ -4,6 +4,7 @@ import { AccountForm } from "./pages/account/AccountForm.jsx";
 import { loadQuestionBank } from "./data/question-bank/bank.js";
 import { changePosition, importLegacy, resetStudyProgress, restoreProfile, submitAnswer } from "./domain/study/model.js";
 import { requestRecord, requestApi } from "./api/records.js";
+import { createAccountRequests } from "./api/account-requests.js";
 import { createSuggestionRequests, suggestionPagePath } from "./api/suggestions.js";
 import { readSession, writeSession } from "./storage/session.js";
 import { localLegacyRecord } from "./storage/legacy-record.js";
@@ -12,6 +13,14 @@ const loadStudy = () => import("./pages/study/Study.jsx").then(({ Study }) => ({
 const Study = lazy(loadStudy);
 const loadSuggestions = () => import("./pages/suggestions/Suggestions.jsx");
 const Suggestions = lazy(loadSuggestions);
+const loadOverview = () => import("./pages/overview/StudyOverview.jsx");
+const StudyOverview = lazy(loadOverview);
+
+function routeFromHash() {
+  if (location.hash === "#suggestions") return "suggestions";
+  if (location.hash === "#progress") return "progress";
+  return "study";
+}
 
 export function App() {
   const [name, setName] = useState("");
@@ -22,12 +31,12 @@ export function App() {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(true);
-  const [showSuggestions, setShowSuggestions] = useState(() => location.hash === "#suggestions");
+  const [route, setRoute] = useState(routeFromHash);
   const [status, setStatus] = useState({ message: "회원가입 또는 로그인하면 계정의 학습 기록을 이어서 공부할 수 있어요." });
   const level = session?.profile.level ?? "N2";
 
   useEffect(() => {
-    const syncPage = () => setShowSuggestions(location.hash === "#suggestions");
+    const syncPage = () => setRoute(routeFromHash());
     window.addEventListener("hashchange", syncPage);
     return () => window.removeEventListener("hashchange", syncPage);
   }, []);
@@ -56,16 +65,25 @@ export function App() {
   }, []);
 
   const token = session?.token;
+  const dailyRevision = session?.dailyRevision;
   const suggestionRequests = useMemo(() => token ? createSuggestionRequests(token, expireSession) : null, [token, expireSession]);
+  const dailyRequests = useMemo(() => token ? createAccountRequests("progress/daily", token, expireSession) : null,
+    [token, expireSession, dailyRevision]);
   const preloadSuggestions = useCallback(() => {
     if (!suggestionRequests) return;
     loadSuggestions().catch(() => {});
     suggestionRequests.prefetch(suggestionPagePath(1));
   }, [suggestionRequests]);
+  const preloadOverview = useCallback(() => {
+    if (!dailyRequests) return;
+    loadOverview().catch(() => {});
+    dailyRequests.prefetch("");
+  }, [dailyRequests]);
 
   useEffect(() => {
-    if (showSuggestions) preloadSuggestions();
-  }, [showSuggestions, preloadSuggestions]);
+    if (route === "suggestions") preloadSuggestions();
+    if (route === "progress") preloadOverview();
+  }, [route, preloadSuggestions, preloadOverview]);
 
   async function run(message, operation, fallback, restoringSession = false) {
     pending.current = true;
@@ -99,19 +117,10 @@ export function App() {
   }
 
   async function restoreSession(auth) {
-    const [record] = await Promise.all([requestRecord(auth.token), loadQuestionBank(), loadStudy()]);
+    const [record] = await Promise.all([requestRecord(auth.token), loadQuestionBank()]);
     const profile = restoreProfile(record.state);
-    let revision = record.revision;
-    if (!revision) {
-      const saved = await requestRecord(auth.token, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision, state: profile }),
-      });
-      revision = saved.revision;
-    }
     writeSession(auth);
-    updateSession({ username: auth.username, token: auth.token, revision, profile });
+    updateSession({ username: auth.username, token: auth.token, revision: record.revision, dailyRevision: record.revision, profile });
     setName(auth.username);
     setStatus({ message: record.revision ? `${auth.username}님의 기록을 불러왔어요.` : `${auth.username}님, 첫 학습을 시작해 보세요.` });
   }
@@ -129,7 +138,7 @@ export function App() {
     }, "로그아웃에 실패했어요.");
   }
 
-  function save(profile) {
+  function save(profile, activity) {
     const current = activeSession.current;
     if (!profile || !current || pending.current) return;
     const { username, revision, token } = current;
@@ -137,9 +146,11 @@ export function App() {
       const record = await requestRecord(token, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision, state: profile }),
+        body: JSON.stringify({ revision, state: profile, activity }),
       });
-      updateSession({ username, token, revision: record.revision, profile });
+      if (activeSession.current?.token !== token) return;
+      updateSession({ ...current, revision: record.revision,
+        dailyRevision: activity === "position" ? current.dailyRevision : record.revision, profile });
       setStatus({ message: `${username}님의 학습 기록이 저장됐어요.` });
     }, "저장에 실패했어요. 같은 동작을 다시 시도해 주세요.");
   }
@@ -148,7 +159,7 @@ export function App() {
     const current = activeSession.current;
     if (!current || current.profile.solved !== 0 || pending.current) return;
     const profile = importLegacy(record);
-    if (profile) return save(profile);
+    if (profile) return save(profile, "import");
     setStatus({ message: "이전 JLPT PASS에서 내보낸 기록 파일을 선택해 주세요." });
   }
 
@@ -173,11 +184,17 @@ export function App() {
     }
   }
 
+  function selectLevel(level) {
+    const current = activeSession.current;
+    if (!current || pending.current || current.profile.level === level) return;
+    updateSession({ ...current, profile: changePosition(current.profile, current.profile.view, level) });
+  }
+
   function resetAccuracy() {
     if (pending.current) return;
-    if (window.confirm("이 계정의 모든 등급·분류의 풀이 기록과 오답노트를 삭제할까요? 현재 등급의 첫 문제부터 다시 시작합니다.")) {
+    if (window.confirm("이 계정의 모든 등급·분류의 풀이 기록, 오답노트, 일자별 기록을 삭제할까요? 현재 등급의 첫 문제부터 다시 시작합니다.")) {
       const { profile } = activeSession.current;
-      save(resetStudyProgress(profile));
+      save(resetStudyProgress(profile), "reset");
     }
   }
 
@@ -197,7 +214,7 @@ export function App() {
         onToggle={() => { setRegister(!register); setPassword(""); }}
       />}
       <p className={status.error ? "muted error" : "muted"} id="profileStatus" role="status">{status.message}</p>
-      {!showSuggestions && session?.profile.solved === 0 && <details id="legacyImport" className="profile__import">
+      {route === "study" && session?.profile.solved === 0 && <details id="legacyImport" className="profile__import">
         <summary>이전 브라우저 기록 가져오기</summary>
         {localLegacyRecord() && <Button variant="secondary" id="importLocal" disabled={busy}
           onClick={() => saveLegacy(localLegacyRecord())}>이 브라우저의 기록 가져오기</Button>}
@@ -205,7 +222,7 @@ export function App() {
         <input id="importFile" type="file" accept=".json,application/json" disabled={busy} onChange={readLegacyFile} />
       </details>}
     </Panel>
-    {showSuggestions && <>
+    {route === "suggestions" && <>
       <nav className="suggestions-navigation" aria-label="학습 화면 이동">
         <a className="secondary suggestions-back" href="#">학습 화면으로</a>
       </nav>
@@ -214,13 +231,21 @@ export function App() {
           !restoring && <Panel><p>로그인하면 건의게시판을 이용할 수 있어요.</p></Panel>}
       </Suspense>
     </>}
-    {session && !showSuggestions && <Suspense fallback={null}><Study profile={session.profile} busy={busy}
+    {route === "progress" && <Suspense fallback={<p role="status">학습현황을 여는 중이에요.</p>}>
+      {session ? <StudyOverview key={session.token} profile={session.profile} busy={busy}
+        historyKey={dailyRevision} requests={dailyRequests} onReset={resetAccuracy} /> :
+        !restoring && <Panel className="study-overview-signin">
+          <p>로그인하면 나의 학습현황을 볼 수 있어요.</p><a className="tab" href="#">학습 화면으로</a>
+        </Panel>}
+    </Suspense>}
+    {session && route === "study" && <Suspense fallback={<p role="status">학습 화면을 여는 중이에요.</p>}><Study profile={session.profile} busy={busy}
       onPosition={(view, level, action) => {
-        if (!pending.current) save(changePosition(activeSession.current.profile, view, level, action));
+        if (!pending.current) save(changePosition(activeSession.current.profile, view, level, action), "position");
       }}
+      onLevel={selectLevel}
       onSelect={selectAnswer}
-      onAnswer={question => save(submitAnswer(activeSession.current.profile, question))}
-      onResetAccuracy={resetAccuracy}
+      onAnswer={question => save(submitAnswer(activeSession.current.profile, question), "answer")}
+      onOverviewIntent={preloadOverview}
       onSuggestionsIntent={preloadSuggestions}
     /></Suspense>}
     <footer>JLPT PASS · 학습 기록은 로그인한 계정별로 저장됩니다.</footer>

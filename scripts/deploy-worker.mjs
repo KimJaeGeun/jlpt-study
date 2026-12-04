@@ -106,7 +106,9 @@ try {
   const local = ['--local', '--persist-to', join(temp, 'd1')];
   wrangler(['d1', 'migrations', 'apply', 'DB', ...local]);
   const expected = schema(local);
-  if (!expected.has('account_study_progress')) throw new Error('Expected account schema was not generated.');
+  if (!expected.has('account_study_progress') || !expected.has('account_study_daily')) {
+    throw new Error('Expected account progress and daily study schema was not generated.');
+  }
   if (!expected.has('suggestions') || !expected.has('suggestion_image_chunks')) {
     throw new Error('Expected suggestion and attachment schema was not generated.');
   }
