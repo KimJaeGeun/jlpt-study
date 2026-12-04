@@ -3,7 +3,9 @@ import { env } from "cloudflare:workers";
 import type { NewSuggestion } from "./suggestions.dto";
 
 const pageSize = 20;
-const visible = "state IN ('published', 'deleting') AND (state = 'published' OR author_id = ?)";
+const imageBudget = 50_000_000;
+// D1 converts binary bindings to JSON arrays. Base64 keeps each row below its 2 MB limit.
+const imageChunkBytes = 750_000;
 
 interface SuggestionSummary {
   id: string;
@@ -18,85 +20,93 @@ interface StoredSuggestion {
   author_id: string;
   title: string;
   body: string;
-  image_type: string | null;
-  state: "uploading" | "published" | "deleting";
+  image_bytes: number;
   created_at: number;
 }
 
-function imageKey(id: string) {
-  return `suggestions/${id}`;
+interface ImageChunk {
+  image_type: string;
+  image_bytes: number;
+  data: string;
 }
 
 @Injectable()
 export class SuggestionsService {
   async list(user: string, requestedPage: number) {
-    const count = await env.DB.prepare(`SELECT COUNT(*) AS total FROM suggestions WHERE ${visible}`)
-      .bind(user).first<{ total: number }>();
+    const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM suggestions WHERE state = 'published'")
+      .first<{ total: number }>();
     const totalPages = Math.max(1, Math.ceil((count?.total ?? 0) / pageSize));
     const page = Math.min(requestedPage, totalPages);
     const { results } = await env.DB.prepare(`SELECT id, title, created_at AS createdAt,
-      state = 'published' AND image_type IS NOT NULL AS hasImage, author_id = ? AS isOwner
-      FROM suggestions WHERE ${visible} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
-      .bind(user, user, pageSize, (page - 1) * pageSize).all<SuggestionSummary>();
+      image_bytes > 0 AS hasImage, author_id = ? AS isOwner
+      FROM suggestions WHERE state = 'published' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .bind(user, pageSize, (page - 1) * pageSize).all<SuggestionSummary>();
     return { page, totalPages, posts: results.map(post => ({
       ...post, hasImage: Boolean(post.hasImage), isOwner: Boolean(post.isOwner),
     })) };
   }
 
   private find(id: string) {
-    return env.DB.prepare("SELECT * FROM suggestions WHERE id = ? AND state IN ('published', 'deleting')")
+    return env.DB.prepare(`SELECT id, author_id, title, body, image_bytes, created_at
+      FROM suggestions WHERE id = ? AND state = 'published'`)
       .bind(id).first<StoredSuggestion>();
   }
 
   async detail(id: string, user: string) {
     const post = await this.find(id);
-    if (!post || (post.state === "deleting" && post.author_id !== user)) return null;
+    if (!post) return null;
     return {
       id, title: post.title, body: post.body, createdAt: post.created_at,
-      hasImage: post.state === "published" && Boolean(post.image_type), isOwner: post.author_id === user,
+      hasImage: post.image_bytes > 0, isOwner: post.author_id === user,
     };
   }
 
   async create(user: string, { title, body, image }: NewSuggestion) {
     const id = crypto.randomUUID();
-    await env.DB.prepare(`INSERT INTO suggestions (id, author_id, title, body, image_type, state, created_at)
-      VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?)`)
-      .bind(id, user, title, body, image?.type ?? "", image ? "uploading" : "published", Date.now()).run();
-    if (!image) return id;
-
-    try {
-      await env.SUGGESTION_IMAGES.put(imageKey(id), image.bytes);
-      await env.DB.prepare("UPDATE suggestions SET state = 'published' WHERE id = ? AND state = 'uploading'").bind(id).run();
-    } catch (error) {
-      try {
-        // A failed response from D1 can follow a committed update.
-        if ((await this.find(id))?.state === "published") return id;
-        await env.SUGGESTION_IMAGES.delete(imageKey(id));
-        await env.DB.prepare("DELETE FROM suggestions WHERE id = ? AND state = 'uploading'").bind(id).run();
-      } catch (cleanupError) {
-        console.error("Unable to clean up suggestion upload", id, cleanupError);
-      }
-      throw error;
+    const size = image?.bytes.byteLength ?? 0;
+    const insert = env.DB.prepare(`INSERT INTO suggestions (id, author_id, title, body, image_type, state, created_at, image_bytes)
+      SELECT ?, ?, ?, ?, NULLIF(?, ''), 'published', ?, ?
+      WHERE ? = 0 OR ? + (SELECT COALESCE(SUM(image_bytes), 0) FROM suggestions WHERE image_bytes > 0) <= ?`)
+      .bind(id, user, title, body, image?.type ?? "", Date.now(), size, size, size, imageBudget);
+    if (!image) {
+      await insert.run();
+      return id;
     }
-    return id;
+
+    const bytes = Buffer.from(image.bytes);
+    const chunk = env.DB.prepare(`INSERT INTO suggestion_image_chunks (suggestion_id, position, data)
+      SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM suggestions WHERE id = ?)`);
+    const statements = [insert];
+    for (let offset = 0; offset < bytes.length; offset += imageChunkBytes) {
+      const data = bytes.subarray(offset, offset + imageChunkBytes).toString("base64");
+      statements.push(chunk.bind(id, offset / imageChunkBytes, data, id));
+    }
+    // Reserve the quota and write the attachment in the same D1 transaction.
+    const [created] = await env.DB.batch(statements);
+    return created.meta.changes === 1 ? id : null;
   }
 
   async image(id: string) {
-    const post = await this.find(id);
-    if (!post?.image_type || post.state !== "published") return null;
-    const object = await env.SUGGESTION_IMAGES.get(imageKey(id));
-    return object ? { bytes: await object.arrayBuffer(), type: post.image_type } : null;
+    const { results } = await env.DB.prepare(`SELECT post.image_type, post.image_bytes, chunks.data
+      FROM suggestion_image_chunks AS chunks JOIN suggestions AS post ON post.id = chunks.suggestion_id
+      WHERE post.id = ? AND post.state = 'published' ORDER BY chunks.position`).bind(id).all<ImageChunk>();
+    const first = results[0];
+    if (!first) return null;
+    const bytes = new Uint8Array(first.image_bytes);
+    let offset = 0;
+    for (const chunk of results) {
+      const decoded = Buffer.from(chunk.data, "base64");
+      bytes.set(decoded, offset);
+      offset += decoded.length;
+    }
+    if (offset !== bytes.length) throw new Error("Incomplete suggestion attachment");
+    return { bytes: bytes.buffer, type: first.image_type };
   }
 
   async remove(id: string, user: string) {
     const post = await this.find(id);
     if (!post) return "missing";
     if (post.author_id !== user) return "forbidden";
-    if (post.image_type) {
-      // Hide the post from other members while preserving an owner-only retry path.
-      await env.DB.prepare("UPDATE suggestions SET state = 'deleting' WHERE id = ? AND author_id = ?").bind(id, user).run();
-      await env.SUGGESTION_IMAGES.delete(imageKey(id));
-    }
     await env.DB.prepare("DELETE FROM suggestions WHERE id = ? AND author_id = ?").bind(id, user).run();
     return "deleted";
   }

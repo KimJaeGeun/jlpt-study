@@ -45,7 +45,9 @@ export class SuggestionsController {
       return json(await this.suggestions.list(account.id, page));
     }
     if (!id && request.method === "POST") {
-      return json({ id: await this.suggestions.create(account.id, await readSuggestion(request)) }, 201);
+      const id = await this.suggestions.create(account.id, await readSuggestion(request));
+      return id ? json({ id }, 201) :
+        json({ error: "첨부 이미지 저장 공간이 가득 찼어요. 이미지를 빼고 건의를 등록해 주세요." }, 409);
     }
     if (id && request.path.endsWith("/image")) {
       if (request.method !== "GET") return json({ error: "지원하지 않는 요청입니다." }, 405);

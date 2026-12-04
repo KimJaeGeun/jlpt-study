@@ -8,11 +8,9 @@ declare module "cloudflare:workers" {
 
   export const env: {
     PAGE_ORIGIN: string;
-    DB: { prepare(query: string): D1Statement };
-    SUGGESTION_IMAGES: {
-      put(key: string, value: ArrayBuffer): Promise<unknown>;
-      get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
-      delete(key: string): Promise<void>;
+    DB: {
+      prepare(query: string): D1Statement;
+      batch(statements: D1Statement[]): Promise<{ meta: { changes: number } }[]>;
     };
   };
 }
