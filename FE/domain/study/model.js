@@ -76,8 +76,12 @@ function studyOverview(profile) {
         total: bank[part][level].length, mistakes: countMistakes(profile.mistakes, level, part),
       };
     });
+    const mostMistakes = categories.reduce((highest, category) =>
+      category.mistakes * highest.total > highest.mistakes * category.total ? category : highest);
     const row = { level, categories, completed: 0, total: 0, mistakes: 0 };
     for (const category of categories) {
+      category.isWeak = category.mistakes > 0 &&
+        category.mistakes * mostMistakes.total === mostMistakes.mistakes * category.total;
       row.completed += category.completed;
       row.total += category.total;
       row.mistakes += category.mistakes;

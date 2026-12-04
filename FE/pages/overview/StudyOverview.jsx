@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Panel, SelectionButtons, ValueList } from "../../components/common.jsx";
 import { labels, levels } from "../../data/question-bank/bank.js";
 import { accuracyLabel, onCurrentDay, studyOverview, studySummary } from "../../domain/study/model.js";
+import DailyStudyChart from "./DailyStudyChart.jsx";
 
 const numberFormat = new Intl.NumberFormat("ko-KR");
 const count = value => `${numberFormat.format(value)}문제`;
@@ -14,41 +15,58 @@ function ProgressValue({ completed, total, label }) {
   </div>;
 }
 
-function DailyStudy({ requests }) {
+function DailyStudy({ requests, currentDay, solvedToday }) {
   const [pages, setPages] = useState([""]);
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [latest, setLatest] = useState(null);
+  const [showValues, setShowValues] = useState(false);
   const before = pages.at(-1);
   const path = before ? `?before=${before}` : "";
 
   useEffect(() => {
     let active = true;
     requests.read(path).then(data => {
-      if (active) setResult({ path, attempt, data });
+      if (!active) return;
+      setResult({ path, attempt, data });
+      if (!before) setLatest(data);
     }, error => {
       if (active) setResult({ path, attempt, error: error.message });
     });
     return () => { active = false; };
-  }, [requests, path, attempt]);
+  }, [requests, path, before, attempt]);
 
   const current = result?.path === path && result.attempt === attempt ? result : null;
   const data = current?.data ?? requests.peek(path);
+  const recent = before ? latest : data ?? latest;
+  const today = recent?.days.find(record => record.day === currentDay) ??
+    { day: currentDay, solved: solvedToday, correct: solvedToday === 0 ? 0 : null };
+  const days = data && !before && !data.days.some(record => record.day === currentDay) ? [today, ...data.days] : data?.days;
   return <Panel as="section" aria-labelledby="daily-study-title">
     <h3 id="daily-study-title">일자별 학습현황</h3>
+    <div className="daily-study-today" aria-label="오늘의 학습기록" role="group">
+      <div><strong>오늘의 학습기록</strong><time dateTime={currentDay}>{currentDay}</time></div>
+      <dl><dt>풀이</dt><dd>{count(today.solved)}</dd></dl>
+      <dl><dt>정답</dt><dd>{today.correct === null ? "미기록" : count(today.correct)}</dd></dl>
+    </div>
     {!data ? current?.error ? <div>
       <p className="study-overview-error" role="alert">{current.error}</p>
       <Button variant="secondary" onClick={() => setAttempt(attempt + 1)}>다시 시도</Button>
     </div> : <p className="muted" role="status">일자별 기록을 불러오는 중이에요.</p> :
-      data.days.length ? <>
-        <table className="study-overview-table">
-          <thead><tr><th scope="col">날짜</th><th scope="col">풀이</th><th scope="col">정답</th><th scope="col">정답률</th></tr></thead>
-          <tbody>{data.days.map(day => <tr key={day.day}>
-            <th scope="row"><time dateTime={day.day}>{day.day}</time></th>
-            <td>{numberFormat.format(day.solved)}</td>
-            <td>{day.correct === null ? "미기록" : numberFormat.format(day.correct)}</td>
-            <td>{day.correct === null ? "–" : accuracyLabel(day.solved, day.correct)}</td>
-          </tr>)}</tbody>
-        </table>
+      days.length ? <>
+        <DailyStudyChart days={days} />
+        <details className="daily-study-values" open={showValues} onToggle={event => setShowValues(event.currentTarget.open)}>
+          <summary>일자별 수치 보기</summary>
+          <table className="study-overview-table">
+            <thead><tr><th scope="col">날짜</th><th scope="col">풀이</th><th scope="col">정답</th><th scope="col">정답률</th></tr></thead>
+            <tbody>{days.map(day => <tr key={day.day}>
+              <th scope="row"><time dateTime={day.day}>{day.day === currentDay ? "오늘" : day.day}</time></th>
+              <td>{numberFormat.format(day.solved)}</td>
+              <td>{day.correct === null ? "미기록" : numberFormat.format(day.correct)}</td>
+              <td>{day.correct === null ? "–" : accuracyLabel(day.solved, day.correct)}</td>
+            </tr>)}</tbody>
+          </table>
+        </details>
         {(pages.length > 1 || data.nextBefore) && <nav className="study-daily-pages" aria-label="일자별 기록 페이지">
           <Button variant="secondary" disabled={pages.length === 1} onClick={() => setPages(pages.slice(0, -1))}>최근 기록</Button>
           <span role="status">{pages.length} 페이지</span>
@@ -71,7 +89,6 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
   return <>
     <nav className="tabs" aria-label="학습 메뉴">
       <a className="tab" href="#">학습 화면으로</a>
-      <a className="tab active" href="#progress" aria-current="page">나의 학습현황</a>
     </nav>
     <main id="progress" className="study-overview" aria-labelledby="study-overview-title">
       <Panel as="section" aria-labelledby="study-overview-title">
@@ -108,17 +125,24 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
             <SelectionButtons items={levelChoices} selected={selected} onSelect={setSelected}
               variant="level" dataAttribute="data-overview-level" />
           </div>
+          <p className="small muted">오답노트 비율은 분류 전체 문항 수를 기준으로 계산해요.</p>
           <table className="study-overview-table">
             <thead><tr><th scope="col">분류</th><th scope="col">진도</th><th scope="col">오답 노트</th></tr></thead>
             <tbody>{selectedLevel.categories.map(category => <tr key={category.part}>
-              <th scope="row">{labels[category.part]}<span className="small muted study-cycle">{category.cycle}회차</span></th>
+              <th scope="row">
+                {labels[category.part]}{category.isWeak && <span className="study-weak-badge">약점</span>}
+                <span className="small muted study-cycle">{category.cycle}회차</span>
+              </th>
               <td><ProgressValue {...category} label={`${selected} ${labels[category.part]} 진도`} /></td>
-              <td>{count(category.mistakes)}</td>
+              <td>
+                {count(category.mistakes)}
+                <span className="small muted study-cycle">{(category.mistakes / category.total * 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%</span>
+              </td>
             </tr>)}</tbody>
           </table>
         </Panel>
       </div>
-      <DailyStudy key={historyKey} requests={requests} />
+      <DailyStudy key={historyKey} requests={requests} currentDay={current.day} solvedToday={current.today} />
     </main>
   </>;
 }
