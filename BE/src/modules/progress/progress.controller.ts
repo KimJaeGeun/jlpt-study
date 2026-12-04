@@ -1,7 +1,7 @@
 import { AuthService } from "../auth/auth.service";
 import { All, Controller, Inject, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { isSaveProgress } from "./progress.dto";
+import { isSaveProgress, isStudyDay } from "./progress.dto";
 import { ProgressService } from "./progress.service";
 import { json, databaseUnavailable } from "../../common/http/response";
 
@@ -12,7 +12,7 @@ const maxRecordLength = 70_000;
 export class ProgressController {
   constructor(@Inject(ProgressService) private readonly progress: ProgressService, @Inject(AuthService) private readonly auth: AuthService) {}
 
-  @All()
+  @All(["", "daily"])
   async handle(@Req() request: Request, @Res() response: Response): Promise<void> {
     let result: globalThis.Response;
     try {
@@ -28,6 +28,12 @@ export class ProgressController {
     const account = await this.auth.authenticate(request.headers.authorization);
     if (!account) return json({ error: "로그인이 필요합니다." }, 401);
     const userId = account.id;
+    if (request.path.endsWith("/daily")) {
+      if (request.method !== "GET") return json({ error: "지원하지 않는 요청입니다." }, 405);
+      const { before } = request.query;
+      if (before !== undefined && !isStudyDay(before)) return json({ error: "조회할 날짜를 확인해 주세요." }, 400);
+      return json(await this.progress.findDaily(userId, before));
+    }
     if (request.method === "GET") return json(await this.progress.find(userId));
     if (request.method !== "PUT") return json({ error: "지원하지 않는 요청입니다." }, 405);
     if (!request.headers["content-type"]?.startsWith("application/json")) {

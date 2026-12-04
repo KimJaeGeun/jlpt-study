@@ -1,8 +1,9 @@
 import { bank, levels, parts, questionsById, quotas } from "../../data/question-bank/bank.js";
 
-const studyDate = () => new Intl.DateTimeFormat("en-CA", {
+const studyDateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
-}).format(new Date());
+});
+const studyDate = () => studyDateFormat.format(new Date());
 
 function previousDay(day) {
   return new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
@@ -56,6 +57,45 @@ function reviewPool(profile) {
     const bits = readBits(profile.mistakes, profile.level + ":" + part);
     return bank[part][profile.level].filter(question => hasBit(bits, question.index));
   });
+}
+
+function countMistakes(mistakes, level, part) {
+  const bits = readBits(mistakes, level + ":" + part);
+  const length = Math.min(bits.length * 8, bank[part][level].length);
+  let total = 0;
+  for (let index = 0; index < length; index++) total += Number(hasBit(bits, index));
+  return total;
+}
+
+function studyOverview(profile) {
+  return levels.map(level => {
+    const categories = parts.map(part => {
+      const batch = profile.batches[level + ":" + part];
+      return {
+        part, cycle: batch?.cycle ?? 1, completed: (batch?.set ?? 0) * BATCH_SIZE + (batch?.done ?? 0),
+        total: bank[part][level].length, mistakes: countMistakes(profile.mistakes, level, part),
+      };
+    });
+    const row = { level, categories, completed: 0, total: 0, mistakes: 0 };
+    for (const category of categories) {
+      row.completed += category.completed;
+      row.total += category.total;
+      row.mistakes += category.mistakes;
+    }
+    return row;
+  });
+}
+
+function accuracyLabel(solved, correct) {
+  return solved ? Math.round(correct / solved * 100) + "%" : "–";
+}
+
+function studySummary(current) {
+  return {
+    mistakeCount: parts.reduce((count, part) => count + countMistakes(current.mistakes, current.level, part), 0),
+    accuracy: accuracyLabel(current.solved - current.accuracyBase[0], current.correct - current.accuracyBase[1]),
+    streak: [current.day, previousDay(current.day)].includes(current.lastStudyDay) ? current.streak : 0,
+  };
 }
 
 function drawUnsolved(profile, part, count) {
@@ -213,11 +253,16 @@ function importLegacy(record) {
     });
     if (question) wrong.add(question.id);
   }
-  return restoreProfile({
-    ...initialState(), solved: record.solved, correct: record.correct,
+  const initial = initialState();
+  const parsedDay = typeof record.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.day) ? Date.parse(record.day) : NaN;
+  const dated = Number.isFinite(parsedDay) && new Date(parsedDay).toISOString().slice(0, 10) === record.day && record.day <= initial.day;
+  const day = dated ? record.day : initial.day;
+  const today = dated && Number.isSafeInteger(record.today) && record.today >= 0 && record.today <= record.solved ? record.today : 0;
+  const profile = restoreProfile({
+    ...initial, day, today, solved: record.solved, correct: record.correct,
     mistakes: migrateIds([...wrong]), rounds: migrateIds([...wrong]),
-    today: Number.isSafeInteger(record.today) && record.today >= 0 && record.today <= record.solved ? record.today : 0,
   });
+  return { ...profile, day, today };
 }
 
 function changePosition(state, view = state.view, level = state.level, action = "next") {
@@ -280,4 +325,4 @@ function resetStudyProgress(profile) {
   return restoreProfile({ ...initialState(), level: profile.level, view, tab: view });
 }
 
-export { resetStudyProgress, batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, questionForProfile, restoreProfile, reviewPool, submitAnswer };
+export { accuracyLabel, resetStudyProgress, batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, questionForProfile, restoreProfile, reviewPool, studyOverview, studySummary, submitAnswer };

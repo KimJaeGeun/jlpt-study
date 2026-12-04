@@ -1,6 +1,13 @@
 const levels = ["N5", "N4", "N3", "N2", "N1"];
 const tabs = ["vocab", "grammar", "reading", "wrong"];
 const modes = ["all", "new", "wrong"];
+const activities = ["answer", "position", "import", "reset"] as const;
+
+export function isStudyDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 
 const count = (value: unknown, max = 1_000_000_000): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
@@ -31,10 +38,16 @@ export interface ProgressRecordDto {
 export interface SaveProgressDto {
   state: StudyState;
   revision: number;
+  activity?: typeof activities[number];
 }
 
 export interface ProgressRevisionDto {
   revision: number;
+}
+
+export interface DailyStudyPageDto {
+  days: { day: string; solved: number; correct: number | null }[];
+  nextBefore: string | null;
 }
 
 function validBatches(value: unknown): boolean {
@@ -52,10 +65,13 @@ function validBatches(value: unknown): boolean {
 
 export function isSaveProgress(value: unknown): value is SaveProgressDto {
   if (!value || typeof value !== "object") return false;
-  const { revision, state } = value as Partial<SaveProgressDto>;
+  const { revision, state, activity } = value as Partial<SaveProgressDto>;
   return count(revision) && Boolean(state &&
+    (activity === undefined || activities.includes(activity)) &&
+    (activity !== "answer" || (state.checked && state.today > 0)) &&
+    (activity !== "reset" || state.solved === 0) &&
     count(state.solved) && count(state.correct, state.solved) &&
-    count(state.today, state.solved) && /^\d{4}-\d{2}-\d{2}$/.test(state.day) &&
+    count(state.today, state.solved) && isStudyDay(state.day) &&
     validQuestionIds(state.wrong) && validBatches(state.batches) &&
     (state.solvedIds === undefined || validQuestionIds(state.solvedIds)) &&
     levels.includes(state.level) && tabs.includes(state.tab) && modes.includes(state.mode) &&

@@ -10,7 +10,7 @@ const app = await NestFactory.create(AppModule, { bodyParser: false, abortOnErro
 app.getHttpAdapter().getInstance().disable("x-powered-by");
 await app.listen(port);
 const server = httpServerHandler({ port });
-const existingRoutes = ["/api/progress", "/api/register", "/api/login", "/api/logout"];
+const existingRoutes = ["/api/progress", "/api/progress/daily", "/api/register", "/api/login", "/api/logout"];
 const suggestionRoute = /^\/api\/suggestions(?:\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/image)?)?$/;
 
 export default {
