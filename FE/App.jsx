@@ -1,15 +1,17 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Panel } from "./components/common.jsx";
 import { AccountForm } from "./pages/account/AccountForm.jsx";
 import { loadQuestionBank } from "./data/question-bank/bank.js";
 import { changePosition, importLegacy, resetStudyProgress, restoreProfile, submitAnswer } from "./domain/study/model.js";
 import { requestRecord, requestApi } from "./api/records.js";
+import { createSuggestionRequests, suggestionPagePath } from "./api/suggestions.js";
 import { readSession, writeSession } from "./storage/session.js";
 import { localLegacyRecord } from "./storage/legacy-record.js";
 
 const loadStudy = () => import("./pages/study/Study.jsx").then(({ Study }) => ({ default: Study }));
 const Study = lazy(loadStudy);
-const Suggestions = lazy(() => import("./pages/suggestions/Suggestions.jsx"));
+const loadSuggestions = () => import("./pages/suggestions/Suggestions.jsx");
+const Suggestions = lazy(loadSuggestions);
 
 export function App() {
   const [name, setName] = useState("");
@@ -52,6 +54,18 @@ export function App() {
     updateSession(null);
     setStatus({ message: "로그인 세션이 만료됐어요. 다시 로그인해 주세요.", error: true });
   }, []);
+
+  const token = session?.token;
+  const suggestionRequests = useMemo(() => token ? createSuggestionRequests(token, expireSession) : null, [token, expireSession]);
+  const preloadSuggestions = useCallback(() => {
+    if (!suggestionRequests) return;
+    loadSuggestions().catch(() => {});
+    suggestionRequests.prefetch(suggestionPagePath(1));
+  }, [suggestionRequests]);
+
+  useEffect(() => {
+    if (showSuggestions) preloadSuggestions();
+  }, [showSuggestions, preloadSuggestions]);
 
   async function run(message, operation, fallback, restoringSession = false) {
     pending.current = true;
@@ -191,10 +205,15 @@ export function App() {
         <input id="importFile" type="file" accept=".json,application/json" disabled={busy} onChange={readLegacyFile} />
       </details>}
     </Panel>
-    {showSuggestions && <Suspense fallback={<p role="status">건의게시판을 여는 중이에요.</p>}>
-      {session ? <Suggestions key={session.token} token={session.token} onUnauthorized={expireSession} /> :
-        !restoring && <Panel><p>로그인하면 건의게시판을 이용할 수 있어요.</p><a href="#">학습 화면</a></Panel>}
-    </Suspense>}
+    {showSuggestions && <>
+      <nav className="suggestions-navigation" aria-label="학습 화면 이동">
+        <a className="secondary suggestions-back" href="#">학습 화면으로</a>
+      </nav>
+      <Suspense fallback={<p role="status">건의게시판을 여는 중이에요.</p>}>
+        {session ? <Suggestions key={session.token} requests={suggestionRequests} /> :
+          !restoring && <Panel><p>로그인하면 건의게시판을 이용할 수 있어요.</p></Panel>}
+      </Suspense>
+    </>}
     {session && !showSuggestions && <Suspense fallback={null}><Study profile={session.profile} busy={busy}
       onPosition={(view, level, action) => {
         if (!pending.current) save(changePosition(activeSession.current.profile, view, level, action));
@@ -202,6 +221,7 @@ export function App() {
       onSelect={selectAnswer}
       onAnswer={question => save(submitAnswer(activeSession.current.profile, question))}
       onResetAccuracy={resetAccuracy}
+      onSuggestionsIntent={preloadSuggestions}
     /></Suspense>}
     <footer>JLPT PASS · 학습 기록은 로그인한 계정별로 저장됩니다.</footer>
   </div>;

@@ -1,25 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { requestApi } from "../../api/records.js";
+import { useEffect, useRef, useState } from "react";
+import { suggestionPagePath } from "../../api/suggestions.js";
 import { Button, Form, Panel } from "../../components/common.jsx";
 
 const maxImageBytes = 5_000_000;
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 
-function useBoardData(api, path) {
+function useBoardData(requests, path) {
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    const controller = new AbortController();
-    api(path, { signal: controller.signal })
-      .then(data => setResult({ path, attempt, data }))
+    let active = true;
+    requests.read(path)
+      .then(data => {
+        if (active) setResult({ path, attempt, data });
+      })
       .catch(error => {
-        if (!controller.signal.aborted) setResult({ path, attempt, error: error.message });
+        if (active) setResult({ path, attempt, error: error.message });
       });
-    return () => controller.abort();
-  }, [api, path, attempt]);
+    return () => { active = false; };
+  }, [requests, path, attempt]);
   const current = result?.path === path && result.attempt === attempt ? result : null;
-  return { data: current?.data, error: current?.error, retry: () => setAttempt(attempt + 1) };
+  return { data: current?.data ?? requests.peek(path), error: current?.error, retry: () => setAttempt(attempt + 1) };
 }
 
 function LoadingState({ error, retry }) {
@@ -29,8 +31,8 @@ function LoadingState({ error, retry }) {
   </div> : <p className="muted" role="status">불러오는 중이에요.</p>;
 }
 
-function SuggestionList({ api, page, onPage, onOpen }) {
-  const { data, error, retry } = useBoardData(api, `?page=${page}`);
+function SuggestionList({ requests, page, onPage, onOpen }) {
+  const { data, error, retry } = useBoardData(requests, suggestionPagePath(page));
   if (!data) return <LoadingState error={error} retry={retry} />;
   if (!data.posts.length) return <p className="empty">등록된 건의글이 없어요.</p>;
   return <>
@@ -38,7 +40,9 @@ function SuggestionList({ api, page, onPage, onOpen }) {
       <thead><tr><th scope="col">건의명</th><th scope="col">등록일</th></tr></thead>
       <tbody>{data.posts.map(post => <tr key={post.id}>
         <td>
-          <Button variant="suggestion-title" onClick={() => onOpen(post.id, data.page)}>{post.title}</Button>
+          <Button variant="suggestion-title" onClick={() => onOpen(post, data.page)}
+            onPointerEnter={() => requests.prefetch(`/${post.id}`)}
+            onFocus={() => requests.prefetch(`/${post.id}`)}>{post.title}</Button>
           {post.isOwner && <span className="small muted">내 글</span>}
           {post.hasImage && <span className="small muted">이미지</span>}
         </td>
@@ -56,22 +60,31 @@ function SuggestionList({ api, page, onPage, onOpen }) {
 function SuggestionForm({ api, onCancel, onCreated }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [image, setImage] = useState(null);
+  const [dragging, setDragging] = useState(false);
+
+  function selectImage(files) {
+    if (busy || !files.length) return;
+    const file = files[0];
+    if (files.length !== 1 || !imageTypes.includes(file.type) || !file.size) {
+      setImage(null);
+      setError("JPEG, PNG, WebP 이미지 1개를 첨부할 수 있어요.");
+    } else if (file.size > maxImageBytes) {
+      setImage(null);
+      setError("이미지는 5 MB 이하로 첨부해 주세요.");
+    } else {
+      setImage(file);
+      setError("");
+    }
+  }
 
   async function submit(event) {
     const data = new FormData(event.currentTarget);
-    const image = data.get("image");
     if (!data.get("title").trim() || !data.get("body").trim()) {
       setError("건의명과 건의 내용을 입력해 주세요.");
       return;
     }
-    if (!image.name) data.delete("image");
-    else if (image.size > maxImageBytes) {
-      setError("이미지는 5 MB 이하로 첨부해 주세요.");
-      return;
-    } else if (!imageTypes.includes(image.type) || !image.size) {
-      setError("JPEG, PNG, WebP 이미지 1개를 첨부할 수 있어요.");
-      return;
-    }
+    if (image) data.set("image", image);
     setBusy(true);
     setError("");
     try {
@@ -85,14 +98,39 @@ function SuggestionForm({ api, onCancel, onCreated }) {
   }
 
   return <Form className="suggestion-form" busy={busy} onSubmit={submit}>
-    <h3>건의 등록</h3>
     <label htmlFor="suggestion-title">건의명</label>
     <input id="suggestion-title" name="title" maxLength={100} required disabled={busy} />
     <label htmlFor="suggestion-body">건의 내용</label>
     <textarea id="suggestion-body" name="body" maxLength={5000} rows={7} required disabled={busy} />
-    <label htmlFor="suggestion-image">이미지 첨부 (선택)</label>
-    <input id="suggestion-image" name="image" type="file" accept={imageTypes.join(",")} aria-describedby="suggestion-image-help" disabled={busy} />
-    <p id="suggestion-image-help" className="small muted">JPEG, PNG, WebP 이미지 1개 · 5 MB 이하</p>
+    <div className="suggestion-attachment">
+      <span id="suggestion-image-label">이미지 첨부 (선택)</span>
+      <label className={dragging ? "suggestion-dropzone dragging" : "suggestion-dropzone"}
+        onDragOver={event => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = busy ? "none" : "copy";
+          if (!busy) setDragging(true);
+        }}
+        onDragLeave={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+        }}
+        onDrop={event => {
+          event.preventDefault();
+          setDragging(false);
+          selectImage(event.dataTransfer.files);
+        }}>
+        <input type="file" accept={imageTypes.join(",")} aria-labelledby="suggestion-image-label"
+          aria-describedby="suggestion-image-help" disabled={busy} onChange={event => {
+            selectImage(event.target.files);
+            event.target.value = "";
+          }} />
+        <span>클릭하거나 이미지를 여기에 놓으세요</span>
+        <span id="suggestion-image-help" className="small">JPEG, PNG, WebP 이미지 1개 · 5 MB 이하</span>
+      </label>
+      {image && <div className="suggestion-file" role="status">
+        <span>{image.name}</span>
+        <Button variant="secondary" disabled={busy} onClick={() => { setImage(null); setError(""); }}>첨부 제거</Button>
+      </div>}
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="suggestion-actions">
       <Button type="submit" disabled={busy}>{busy ? "등록 중…" : "등록하기"}</Button>
@@ -125,8 +163,9 @@ function SuggestionImage({ api, id }) {
     <LoadingState error={result.error} retry={() => setAttempt(attempt + 1)} />;
 }
 
-function SuggestionDetail({ api, id, onBack, onDeleted }) {
-  const { data: post, error, retry } = useBoardData(api, `/${id}`);
+function SuggestionDetail({ requests, summary, onBack, onDeleted }) {
+  const { id } = summary;
+  const { data: post, error, retry } = useBoardData(requests, `/${id}`);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -135,7 +174,7 @@ function SuggestionDetail({ api, id, onBack, onDeleted }) {
     setBusy(true);
     setDeleteError("");
     try {
-      await api(`/${id}`, { method: "DELETE" });
+      await requests.request(`/${id}`, { method: "DELETE" });
       onDeleted();
     } catch (error) {
       if (error.status === 404) onDeleted();
@@ -145,13 +184,16 @@ function SuggestionDetail({ api, id, onBack, onDeleted }) {
     }
   }
 
-  return <>
+  const header = post ?? (!error && summary.title ? summary : null);
+  return <article className="suggestion-detail">
     <Button variant="secondary" onClick={onBack} disabled={busy}>목록</Button>
-    {!post ? <LoadingState error={error} retry={retry} /> : <article className="suggestion-detail">
-      <h3>{post.title}</h3>
-      <time className="small muted" dateTime={new Date(post.createdAt).toISOString()}>{dateFormat.format(post.createdAt)}</time>
+    {header && <>
+      <h4>{header.title}</h4>
+      <time className="small muted" dateTime={new Date(header.createdAt).toISOString()}>{dateFormat.format(header.createdAt)}</time>
+    </>}
+    {!post ? <LoadingState error={error} retry={retry} /> : <>
       <p className="suggestion-body">{post.body}</p>
-      {post.hasImage && <SuggestionImage api={api} id={id} />}
+      {post.hasImage && <SuggestionImage api={requests.request} id={id} />}
       {post.isOwner && <div className="suggestion-actions">
         {confirm ? <>
           <span>이 건의글을 삭제할까요?</span>
@@ -160,44 +202,49 @@ function SuggestionDetail({ api, id, onBack, onDeleted }) {
         </> : <Button variant="secondary" onClick={() => setConfirm(true)}>삭제</Button>}
       </div>}
       {deleteError && <p className="error" role="alert">{deleteError}</p>}
-    </article>}
-  </>;
+    </>}
+  </article>;
 }
 
-export default function Suggestions({ token, onUnauthorized }) {
+export default function Suggestions({ requests }) {
   const [page, setPage] = useState(1);
-  const [postId, setPostId] = useState(null);
+  const [post, setPost] = useState(null);
   const [writing, setWriting] = useState(false);
   const [notice, setNotice] = useState("");
   const heading = useRef(null);
+  const sectionHeading = useRef(null);
+  const viewTitle = writing ? "건의 등록" : post ? "건의 상세" : "건의 목록";
+  const previousView = useRef(viewTitle);
   useEffect(() => { heading.current?.focus(); }, []);
-  const api = useCallback(async (path, options) => {
-    try {
-      return await requestApi(`suggestions${path}`, options, token);
-    } catch (error) {
-      if (error.status === 401 && !options?.signal?.aborted) onUnauthorized(token);
-      throw error;
-    }
-  }, [token, onUnauthorized]);
+  useEffect(() => {
+    if (previousView.current !== viewTitle) sectionHeading.current?.focus({ preventScroll: true });
+    previousView.current = viewTitle;
+  }, [viewTitle]);
 
-  return <Panel as="main" id="suggestions" className="suggestions">
+  return <main id="suggestions" className="suggestions" aria-labelledby="suggestions-title">
     <div className="suggestions-header">
-      <div><a href="#">학습 화면으로</a><h2 ref={heading} tabIndex={-1}>건의게시판</h2></div>
-      {!writing && !postId && <Button onClick={() => { setWriting(true); setNotice(""); }}>건의 등록</Button>}
+      <h2 id="suggestions-title" ref={heading} tabIndex={-1}>건의게시판</h2>
     </div>
-    {notice && <p className="muted" role="status">{notice}</p>}
-    {writing ? <SuggestionForm api={api} onCancel={() => setWriting(false)} onCreated={id => {
-      setWriting(false);
-      setPage(1);
-      setPostId(id);
-      setNotice("건의글을 등록했어요.");
-    }} /> : postId ? <SuggestionDetail key={postId} api={api} id={postId}
-      onBack={() => { setPostId(null); setNotice(""); }}
-      onDeleted={() => { setPostId(null); setNotice("건의글을 삭제했어요."); }} /> :
-      <SuggestionList api={api} page={page} onPage={setPage} onOpen={(id, currentPage) => {
-        setPage(currentPage);
-        setPostId(id);
-        setNotice("");
-      }} />}
-  </Panel>;
+    <Panel as="section" aria-labelledby="suggestions-view-title">
+      <div className="suggestions-view-header">
+        <h3 id="suggestions-view-title" ref={sectionHeading} tabIndex={-1}>{viewTitle}</h3>
+        {!writing && !post && <Button onClick={() => { setWriting(true); setNotice(""); }}>건의 등록</Button>}
+      </div>
+      {notice && <p className="muted" role="status">{notice}</p>}
+      {writing ? <SuggestionForm api={requests.request} onCancel={() => setWriting(false)} onCreated={id => {
+        requests.clear();
+        setWriting(false);
+        setPage(1);
+        setPost({ id });
+        setNotice("건의글을 등록했어요.");
+      }} /> : post ? <SuggestionDetail key={post.id} requests={requests} summary={post}
+        onBack={() => { setPost(null); setNotice(""); }}
+        onDeleted={() => { requests.clear(); setPost(null); setNotice("건의글을 삭제했어요."); }} /> :
+        <SuggestionList requests={requests} page={page} onPage={setPage} onOpen={(summary, currentPage) => {
+          setPage(currentPage);
+          setPost(summary);
+          setNotice("");
+        }} />}
+    </Panel>
+  </main>;
 }

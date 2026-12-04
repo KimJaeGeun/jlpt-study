@@ -15,6 +15,8 @@ interface SuggestionSummary {
   isOwner: number;
 }
 
+type SuggestionPageRow = { page: number; totalPages: number } & (SuggestionSummary | { id: null });
+
 interface StoredSuggestion {
   id: string;
   author_id: string;
@@ -33,17 +35,22 @@ interface ImageChunk {
 @Injectable()
 export class SuggestionsService {
   async list(user: string, requestedPage: number) {
-    const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM suggestions WHERE state = 'published'")
-      .first<{ total: number }>();
-    const totalPages = Math.max(1, Math.ceil((count?.total ?? 0) / pageSize));
-    const page = Math.min(requestedPage, totalPages);
-    const { results } = await env.DB.prepare(`SELECT id, title, created_at AS createdAt,
-      image_bytes > 0 AS hasImage, author_id = ? AS isOwner
-      FROM suggestions WHERE state = 'published' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
-      .bind(user, pageSize, (page - 1) * pageSize).all<SuggestionSummary>();
-    return { page, totalPages, posts: results.map(post => ({
-      ...post, hasImage: Boolean(post.hasImage), isOwner: Boolean(post.isOwner),
-    })) };
+    const { results } = await env.DB.prepare(`WITH page_count AS (
+      SELECT MAX(1, (COUNT(*) + ? - 1) / ?) AS totalPages FROM suggestions WHERE state = 'published'
+    ), selected_page AS (
+      SELECT MIN(?, totalPages) AS page, totalPages FROM page_count
+    )
+    SELECT selected_page.page, selected_page.totalPages, posts.*
+    FROM selected_page LEFT JOIN (
+      SELECT id, title, created_at AS createdAt, image_bytes > 0 AS hasImage, author_id = ? AS isOwner
+      FROM suggestions WHERE state = 'published' ORDER BY created_at DESC, id DESC
+      LIMIT ? OFFSET (SELECT (page - 1) * ? FROM selected_page)
+    ) AS posts ON 1 = 1
+    ORDER BY posts.createdAt DESC, posts.id DESC`)
+      .bind(pageSize, pageSize, requestedPage, user, pageSize, pageSize).all<SuggestionPageRow>();
+    const { page, totalPages } = results[0];
+    return { page, totalPages, posts: results.flatMap(({ page: _page, totalPages: _totalPages, ...post }) =>
+      post.id === null ? [] : [{ ...post, hasImage: Boolean(post.hasImage), isOwner: Boolean(post.isOwner) }]) };
   }
 
   private find(id: string) {

@@ -34,10 +34,16 @@ footer{text-align:center;color:#9aa4b5;font-size:11px;margin:22px 0}
 
 .meaning-unverified { color: #9a5210; font-size: .85em; }
 
-.suggestions-entry { display: inline-block; margin-top: 12px; text-decoration: none; }
-.suggestions { margin-top: 18px; scroll-margin-top: 14px; }
-.suggestions-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-.suggestions-header a { display: inline-block; margin-bottom: 7px; color: #2549ab; font-size: 14px; }
+.suggestions-entry, .suggestions-back { border: 1px solid var(--line); text-decoration: none; }
+.suggestions-entry { display: block; text-align: center; background: var(--blue2); color: #2549ab; }
+.suggestions-back { display: inline-block; background: var(--panel); }
+.suggestions-entry:hover, .suggestions-back:hover { border-color: var(--blue); color: #2549ab; }
+.suggestions-navigation { margin: 18px 0 12px; }
+.suggestions { scroll-margin-top: 14px; }
+.suggestions-header { margin-bottom: 16px; border: 1px solid #d6e0ff; border-radius: 18px; padding: 21px 22px; background: var(--blue2); color: #213b7c; }
+.suggestions-header h2 { margin: 0; font-size: clamp(23px, 3vw, 29px); }
+.suggestions-view-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.suggestions-view-header h3 { margin: 0; font-size: 18px; }
 .suggestions .primary { flex: initial; }
 .suggestions button:disabled { opacity: .45; cursor: not-allowed; }
 .suggestions .error { color: #b42231; }
@@ -51,13 +57,24 @@ footer{text-align:center;color:#9aa4b5;font-size:11px;margin:22px 0}
 .suggestions-pagination, .suggestion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
 .suggestions-pagination { justify-content: center; }
 .suggestion-form { max-width: 700px; display: grid; gap: 8px; }
-.suggestion-form h3, .suggestion-form p { margin: 0; }
+.suggestion-form p { margin: 0; }
 .suggestion-form label { margin-top: 6px; font-weight: 700; }
 .suggestion-form input, .suggestion-form textarea { min-width: 0; color: var(--ink); font: inherit; }
 .suggestion-form input:not([type=file]), .suggestion-form textarea { padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
 .suggestion-form textarea { resize: vertical; }
-.suggestion-detail h3, .suggestion-body { overflow-wrap: anywhere; }
-.suggestion-detail h3 { margin-bottom: 6px; }
+.suggestion-attachment { display: grid; gap: 8px; margin-top: 6px; }
+.suggestion-attachment > span { font-weight: 700; }
+.suggestion-form .suggestion-dropzone { position: relative; display: grid; justify-items: center; gap: 5px; margin: 0; padding: 21px 12px; border: 1px dashed #8ca4da; border-radius: 11px; background: #f7f9ff; color: #2549ab; text-align: center; cursor: pointer; }
+.suggestion-dropzone input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+.suggestion-dropzone:hover, .suggestion-dropzone.dragging, .suggestion-dropzone:focus-within { border-style: solid; border-color: var(--blue); background: var(--blue2); }
+.suggestion-dropzone:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.suggestion-dropzone:has(input:disabled) { cursor: progress; opacity: .6; }
+.suggestion-dropzone .small { color: #536079; font-weight: 500; }
+.suggestion-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+.suggestion-file span { min-width: 0; overflow-wrap: anywhere; }
+.suggestion-file button { flex-shrink: 0; }
+.suggestion-detail h4, .suggestion-body { overflow-wrap: anywhere; }
+.suggestion-detail h4 { margin: 16px 0 6px; font-size: 19px; }
 .suggestion-body { white-space: pre-wrap; line-height: 1.65; }
 .suggestion-image { display: block; max-width: 100%; max-height: 540px; object-fit: contain; }
 .suggestion-danger { padding: 12px 17px; border-radius: 11px; background: #b42231; color: #fff; font-weight: 750; }
