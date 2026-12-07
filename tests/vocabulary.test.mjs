@@ -5,6 +5,7 @@ import test from "node:test";
 
 const directory = new URL("../BE/migrations/", import.meta.url);
 const seed = readFileSync(new URL("0007_seed_vocabulary.sql", directory), "utf8");
+const supplement = readFileSync(new URL("0008_vocabulary_ko_reviewed.sql", directory), "utf8");
 
 function database(context, prior = false) {
   const db = new DatabaseSync(":memory:");
@@ -34,6 +35,7 @@ test("vocabulary seed retains IDs and counts when applied again", context => {
   }
   assert.equal(levels.size, 5);
   db.exec(seed);
+  db.exec(supplement);
   assert.deepEqual(db.prepare("SELECT * FROM vocabulary ORDER BY id").all(), rows);
   const groupSizes = db.prepare(`SELECT g.total, COUNT(v.id) AS actual
     FROM vocabulary_groups g JOIN vocabulary v USING (level, group_no) GROUP BY g.level, g.group_no`).all();
@@ -64,6 +66,18 @@ test("vocabulary migration preserves existing data and study retries count only 
   record.run("a", "event2", id, "mastered", "2026-12-02 00:00:00");
   record.run("b", "event1", id, "learning", "2026-12-02 00:00:00");
   db.exec(seed);
+  const original = db.prepare("SELECT * FROM vocabulary ORDER BY id").all();
+  const saved = ["user_vocabulary", "user_vocabulary_study_logs"]
+    .map(table => db.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`));
+  const beforeSupplement = saved.map(query => query.all());
+  db.exec(supplement);
+  const additions = db.prepare("SELECT COUNT(*) AS total FROM vocabulary WHERE meaning_source = ?")
+    .get("JLPT PASS/어휘 문제 한국어 뜻풀이").total;
+  assert.ok(additions > 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS total FROM vocabulary").get().total, original.length + additions);
+  assert.deepEqual(db.prepare("SELECT * FROM vocabulary WHERE meaning_source <> ? ORDER BY id")
+    .all("JLPT PASS/어휘 문제 한국어 뜻풀이"), original);
+  assert.deepEqual(saved.map(query => query.all()), beforeSupplement);
 
   const progress = db.prepare("SELECT * FROM user_vocabulary WHERE user_id = ? AND vocabulary_id = ?");
   const accountA = progress.get("a", id);
