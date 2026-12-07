@@ -126,7 +126,7 @@ a.tab:hover { border-color: var(--blue); }
   .study-overview-levels { grid-template-columns: 1fr; }
 }
 
-.vocabulary { display: grid; gap: 1rem; }
+.vocabulary { display: grid; gap: 1rem; margin-block-start: 16px; }
 .vocabulary h2 { margin-top: 0; }
 .vocabulary-toolbar, .vocabulary-actions, .vocabulary-controls {
   display: flex;
