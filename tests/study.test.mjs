@@ -1,10 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bank, loadQuestionBank, questionsById } from '../frontend/study/bank.js';
-import { batchInfo, changePosition, questionForProfile, restoreProfile, submitAnswer, reviewPool } from '../frontend/study/model.js';
-import { choiceMeaning, choiceMeaningInfo, plain } from '../frontend/study/meanings.js';
-import { questionPrompt } from '../frontend/study/question-prompt.js';
+import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/bank.js';
+import { batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool, studyOverview } from '../FE/domain/study/model.js';
+import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
+import { questionPrompt } from '../FE/domain/study/question-prompt.js';
+import { isSaveProgress } from '../BE/src/modules/progress/progress.dto.ts';
 await loadQuestionBank();
+
+test('account level changes preserve separate quiz progress when persisted as a position change', () => {
+  const n5 = changePosition(restoreProfile(null), "vocab", "N5");
+  const question = questionsById.get(n5.questionId);
+  const answered = submitAnswer({ ...n5, selected: question.c }, question);
+  const changed = changePosition(answered, answered.view, "N1");
+  assert.equal(changed.level, "N1");
+  assert.equal(changed.solved, 1);
+  assert.deepEqual(changed.batches["N5:vocab"], answered.batches["N5:vocab"]);
+  assert.ok(isSaveProgress({ state: changed, revision: 1, activity: "position" }));
+
+  const restored = restoreProfile(JSON.parse(JSON.stringify(changed)));
+  assert.equal(restored.level, "N1");
+  const resumed = changePosition(restored, restored.view, "N5");
+  assert.equal(questionsById.get(resumed.questionId).index, answered.batches["N5:vocab"].sequence[1]);
+  assert.equal(resumed.batches["N1:vocab"].done, 0);
+});
+
+test('progress rejects malformed bitsets and restores valid groups from older stored records', () => {
+  const profile = restoreProfile(null);
+  assert.ok(isSaveProgress({ revision: 1, state: profile }));
+  const malformed = {
+    ...profile, solved: 7, correct: 5,
+    mistakes: { "N2:vocab": "not base64!", "N2:grammar": "AQ==" },
+    rounds: { "N2:reading": {}, "N2:grammar": "AQ==" },
+  };
+  assert.equal(isSaveProgress({ revision: 1, state: malformed }), false);
+  const restored = restoreProfile(malformed);
+  assert.deepEqual(restored.mistakes, { "N2:grammar": "AQ==" });
+  assert.deepEqual(restored.rounds, { "N2:grammar": "AQ==" });
+  assert.equal(restored.solved, 7);
+  assert.equal(studyOverview(restored).find(row => row.level === "N2").mistakes, 1);
+  assert.ok(isSaveProgress({ revision: 1, state: restored }));
+
+  const { rounds, mistakes, ...older } = profile;
+  const legacy = { ...older, wrong: ["N2:grammar:0"], solvedIds: ["N2:grammar:0"] };
+  assert.ok(isSaveProgress({ revision: 1, state: legacy }));
+  assert.deepEqual(restoreProfile(legacy).mistakes, { "N2:grammar": "AQ==" });
+});
 
 test('kanji-reading choices share the full visible hiragana ending', () => {
   let matching = 0;
@@ -191,4 +231,68 @@ test('restoring the sentence composition question handles a retired fifth choice
   assert.equal(profile.selected, -1);
   assert.equal(profile.checked, true);
   assert.equal(question.a[question.c], 'ように');
+});
+
+test('reset clears account progress and restores the first question in the active level and category', () => {
+  const first = changePosition(restoreProfile(null), 'grammar', 'N4');
+  const question = questionsById.get(first.questionId);
+  const solved = submitAnswer({ ...first, selected: first.order.find(choice => choice !== question.c) }, question);
+  assert.equal(solved.solved, 1);
+  assert.ok(Object.keys(solved.mistakes).length);
+
+  const reset = resetStudyProgress(solved);
+  assert.equal(reset.level, 'N4');
+  assert.equal(reset.view, 'grammar');
+  assert.equal(reset.solved, 0);
+  assert.equal(reset.today, 0);
+  assert.equal(reset.correct, 0);
+  assert.equal(reset.streak, 0);
+  assert.deepEqual(reset.rounds, {});
+  assert.deepEqual(reset.mistakes, {});
+  assert.deepEqual(Object.keys(reset.batches), ['N4:grammar']);
+  const { batch } = batchInfo(reset);
+  assert.equal(batch.done, 0);
+  assert.equal(batch.set, 0);
+  assert.equal(reset.idx, batch.sequence[0]);
+  assert.equal(restoreProfile(JSON.parse(JSON.stringify(reset))).questionId, reset.questionId);
+  assert.equal(resetStudyProgress({ ...solved, view: 'wrong' }).view, 'vocab');
+});
+
+test('overview keeps regular progress and active mistakes separate by level and category', () => {
+  let profile = answer(changePosition(restoreProfile(null), 'grammar', 'N4'), true);
+  profile = answer(changePosition(profile, 'vocab', 'N2'), true);
+  profile = answer(changePosition(profile, 'exam', 'N1'));
+  const [n4, n2, n1] = ['N4', 'N2', 'N1'].map(level => studyOverview(profile).find(row => row.level === level));
+  assert.deepEqual([n4.completed, n4.total, n4.mistakes], [1, 2000, 1]);
+  assert.deepEqual(n4.categories.map(item => [item.part, item.completed, item.mistakes]), [
+    ['vocab', 0, 0], ['grammar', 1, 1], ['reading', 0, 0],
+  ]);
+  assert.deepEqual([n2.completed, n2.mistakes], [1, 1]);
+  assert.deepEqual([n1.completed, n1.mistakes], [0, 0]);
+  const reviewed = answer(changePosition(profile, 'wrong', 'N4'));
+  const updated = studyOverview(reviewed).find(row => row.level === 'N4');
+  assert.deepEqual([updated.completed, updated.mistakes], [1, 0]);
+});
+
+test('overview highlights the highest mistake ratios, including ties and empty levels', () => {
+  const profile = restoreProfile({ mistakes: {
+    'N4:vocab': btoa('\x07'),
+    'N4:grammar': btoa('\x03'),
+    'N4:reading': btoa('\x03'),
+    'N5:vocab': btoa('\x01'),
+  } });
+  const weak = level => studyOverview(profile).find(row => row.level === level)
+    .categories.filter(category => category.isWeak).map(category => category.part);
+  assert.deepEqual(weak('N4'), ['grammar', 'reading']);
+  assert.deepEqual(weak('N5'), ['vocab']);
+  assert.deepEqual(weak('N2'), []);
+});
+
+test('legacy import retains dated activity without attributing unknown dates to today', () => {
+  const legacy = { solved: 11, correct: 8, wrong: [], today: 3 };
+  const dated = importLegacy({ ...legacy, day: '2024-02-29' });
+  assert.deepEqual([dated.day, dated.today, dated.solved, dated.correct], ['2024-02-29', 3, 11, 8]);
+  assert.equal(onCurrentDay(dated).today, 0);
+  assert.equal(importLegacy(legacy).today, 0);
+  assert.equal(importLegacy({ ...legacy, day: '2024-02-30' }).today, 0);
 });

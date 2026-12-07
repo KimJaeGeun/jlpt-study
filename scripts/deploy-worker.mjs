@@ -8,7 +8,7 @@ import { httpsOrigin, verifyApi } from './verify-deploy.mjs';
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== '--dry-run')) throw new Error('Expected only --dry-run.');
 const dryRun = args.length === 1;
-const apiDir = fileURLToPath(new URL('../api/', import.meta.url));
+const backendDir = fileURLToPath(new URL('../BE/', import.meta.url));
 const env = process.env;
 function setting(name, pattern) {
   const value = env[name] ?? '';
@@ -37,7 +37,7 @@ if (development) {
 const token = env.CLOUDFLARE_API_TOKEN;
 if (!dryRun && !token?.trim()) throw new Error('Missing CLOUDFLARE_API_TOKEN.');
 
-const template = readFileSync(join(apiDir, 'wrangler.toml'), 'utf8');
+const template = readFileSync(join(backendDir, 'wrangler.toml'), 'utf8');
 function configure(key, value, source) {
   const field = new RegExp(`^${key} = "[^"]*"$`, 'gm');
   if ([...source.matchAll(field)].length !== 1) throw new Error(`Expected one ${key} in wrangler.toml.`);
@@ -46,13 +46,13 @@ function configure(key, value, source) {
 
 const configured = Object.entries({ name: worker, database_id: database, database_name: databaseName, PAGE_ORIGIN: origin })
   .reduce((config, [key, value]) => configure(key, value, config), template);
-const cfg = join(apiDir, `wrangler.deploy-${process.pid}.toml`);
+const cfg = join(backendDir, `wrangler.deploy-${process.pid}.toml`);
 const temp = mkdtempSync(join(tmpdir(), 'jlpt-deploy-'));
 
 function wrangler(commands, capture = false) {
   try {
-    return execFileSync(join(apiDir, 'node_modules/.bin/wrangler'), [...commands, '--config', cfg], {
-      cwd: apiDir,
+    return execFileSync(join(backendDir, 'node_modules/.bin/wrangler'), [...commands, '--config', cfg], {
+      cwd: backendDir,
       env: { ...env, CI: 'true', WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: join(temp, 'wrangler.log') },
       encoding: 'utf8',
       stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
@@ -106,7 +106,12 @@ try {
   const local = ['--local', '--persist-to', join(temp, 'd1')];
   wrangler(['d1', 'migrations', 'apply', 'DB', ...local]);
   const expected = schema(local);
-  if (!expected.has('account_study_progress')) throw new Error('Expected account schema was not generated.');
+  if (!expected.has('account_study_progress') || !expected.has('account_study_daily')) {
+    throw new Error('Expected account progress and daily study schema was not generated.');
+  }
+  if (!expected.has('suggestions') || !expected.has('suggestion_image_chunks')) {
+    throw new Error('Expected suggestion and attachment schema was not generated.');
+  }
   if (!dryRun) {
     const remote = await cloudflare(`d1/database/${database}`);
     if (remote.uuid !== database || remote.name !== databaseName) throw new Error('Configured D1 ID and name differ from the account resource.');
