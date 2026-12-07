@@ -8,7 +8,7 @@
     "dev:be": "node scripts/dev.mjs --backend-only",
     "build": "bun FE/build.mjs",
     "preview": "bun FE/serve.mjs --preview",
-    "test": "node --experimental-sqlite --test tests/*.test.mjs",
+    "test": "node --experimental-sqlite --experimental-strip-types --test tests/*.test.mjs",
     "audit:meanings": "node scripts/audit-meanings.mjs",
     "audit:meanings:strict": "node scripts/audit-meanings.mjs --strict",
     "verify:release": "npm test && npm run audit:meanings:strict && npm run build && npm --prefix BE run build",

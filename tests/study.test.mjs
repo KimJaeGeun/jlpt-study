@@ -4,7 +4,30 @@ import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/
 import { batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool, studyOverview } from '../FE/domain/study/model.js';
 import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 import { questionPrompt } from '../FE/domain/study/question-prompt.js';
+import { isSaveProgress } from '../BE/src/modules/progress/progress.dto.ts';
 await loadQuestionBank();
+
+test('progress rejects malformed bitsets and restores valid groups from older stored records', () => {
+  const profile = restoreProfile(null);
+  assert.ok(isSaveProgress({ revision: 1, state: profile }));
+  const malformed = {
+    ...profile, solved: 7, correct: 5,
+    mistakes: { "N2:vocab": "not base64!", "N2:grammar": "AQ==" },
+    rounds: { "N2:reading": {}, "N2:grammar": "AQ==" },
+  };
+  assert.equal(isSaveProgress({ revision: 1, state: malformed }), false);
+  const restored = restoreProfile(malformed);
+  assert.deepEqual(restored.mistakes, { "N2:grammar": "AQ==" });
+  assert.deepEqual(restored.rounds, { "N2:grammar": "AQ==" });
+  assert.equal(restored.solved, 7);
+  assert.equal(studyOverview(restored).find(row => row.level === "N2").mistakes, 1);
+  assert.ok(isSaveProgress({ revision: 1, state: restored }));
+
+  const { rounds, mistakes, ...older } = profile;
+  const legacy = { ...older, wrong: ["N2:grammar:0"], solvedIds: ["N2:grammar:0"] };
+  assert.ok(isSaveProgress({ revision: 1, state: legacy }));
+  assert.deepEqual(restoreProfile(legacy).mistakes, { "N2:grammar": "AQ==" });
+});
 
 test('kanji-reading choices share the full visible hiragana ending', () => {
   let matching = 0;

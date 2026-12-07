@@ -3,6 +3,7 @@ import { Button, Panel, SelectionButtons, ValueList } from "../../components/com
 import { labels, levels } from "../../data/question-bank/bank.js";
 import { accuracyLabel, onCurrentDay, studyOverview, studySummary } from "../../domain/study/model.js";
 import DailyStudyChart from "./DailyStudyChart.jsx";
+import { useCachedAccountData } from "../../api/use-cached-account-data.js";
 
 const numberFormat = new Intl.NumberFormat("ko-KR");
 const count = value => `${numberFormat.format(value)}문제`;
@@ -17,27 +18,12 @@ function ProgressValue({ completed, total, label }) {
 
 function DailyStudy({ requests, currentDay, solvedToday }) {
   const [pages, setPages] = useState([""]);
-  const [result, setResult] = useState(null);
-  const [attempt, setAttempt] = useState(0);
   const [latest, setLatest] = useState(null);
   const [showValues, setShowValues] = useState(false);
   const before = pages.at(-1);
   const path = before ? `?before=${before}` : "";
 
-  useEffect(() => {
-    let active = true;
-    requests.read(path).then(data => {
-      if (!active) return;
-      setResult({ path, attempt, data });
-      if (!before) setLatest(data);
-    }, error => {
-      if (active) setResult({ path, attempt, error: error.message });
-    });
-    return () => { active = false; };
-  }, [requests, path, before, attempt]);
-
-  const current = result?.path === path && result.attempt === attempt ? result : null;
-  const data = current?.data ?? requests.peek(path);
+  const { data, error, retry } = useCachedAccountData(requests, path, before ? undefined : setLatest);
   const recent = before ? latest : data ?? latest;
   const today = recent?.days.find(record => record.day === currentDay) ??
     { day: currentDay, solved: solvedToday, correct: solvedToday === 0 ? 0 : null };
@@ -49,9 +35,9 @@ function DailyStudy({ requests, currentDay, solvedToday }) {
       <dl><dt>풀이</dt><dd>{count(today.solved)}</dd></dl>
       <dl><dt>정답</dt><dd>{today.correct === null ? "미기록" : count(today.correct)}</dd></dl>
     </div>
-    {!data ? current?.error ? <div>
-      <p className="study-overview-error" role="alert">{current.error}</p>
-      <Button variant="secondary" onClick={() => setAttempt(attempt + 1)}>다시 시도</Button>
+    {!data ? error ? <div>
+      <p className="study-overview-error" role="alert">{error}</p>
+      <Button variant="secondary" onClick={retry}>다시 시도</Button>
     </div> : <p className="muted" role="status">일자별 기록을 불러오는 중이에요.</p> :
       days.length ? <>
         <DailyStudyChart days={days} />

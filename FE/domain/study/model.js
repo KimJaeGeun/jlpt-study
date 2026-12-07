@@ -1,4 +1,5 @@
 import { bank, levels, parts, questionsById, quotas } from "../../data/question-bank/bank.js";
+import { isStudyBitMap, isStudyBitset } from "../../../shared/study-bitsets.mjs";
 
 const studyDateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
@@ -50,6 +51,14 @@ function migrateIds(ids) {
     const question = questionsById.get(id);
     return question ? mark(records, question) : records;
   }, {});
+}
+
+function restoreBitMap(saved, legacyIds) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+    return migrateIds(Array.isArray(legacyIds) ? legacyIds : []);
+  }
+  return isStudyBitMap(saved) ? saved :
+    Object.fromEntries(Object.entries(saved).filter(([key, value]) => isStudyBitset(key, value)));
 }
 
 function reviewPool(profile) {
@@ -192,8 +201,8 @@ function onCurrentDay(saved) {
 function restoreProfile(saved) {
   const profile = onCurrentDay({ ...initialState(), ...saved });
   profile.view = saved?.view || profile.tab;
-  if (!saved?.rounds) profile.rounds = migrateIds(saved?.solvedIds || []);
-  if (!saved?.mistakes) profile.mistakes = migrateIds(saved?.wrong || []);
+  profile.rounds = restoreBitMap(saved?.rounds, saved?.solvedIds);
+  profile.mistakes = restoreBitMap(saved?.mistakes, saved?.wrong);
   if (!saved?.lastStudyDay && saved?.today > 0) {
     profile.lastStudyDay = saved.day;
     profile.streak = 1;
@@ -329,4 +338,4 @@ function resetStudyProgress(profile) {
   return restoreProfile({ ...initialState(), level: profile.level, view, tab: view });
 }
 
-export { accuracyLabel, resetStudyProgress, batchInfo, changePosition, importLegacy, onCurrentDay, previousDay, questionForProfile, restoreProfile, reviewPool, studyOverview, studySummary, submitAnswer };
+export { accuracyLabel, resetStudyProgress, batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, restoreProfile, reviewPool, studyOverview, studySummary, submitAnswer };

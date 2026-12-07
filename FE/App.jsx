@@ -1,12 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Panel } from "./components/common.jsx";
 import { AccountForm } from "./pages/account/AccountForm.jsx";
-import { loadQuestionBank } from "./data/question-bank/bank.js";
-import { changePosition, importLegacy, resetStudyProgress, restoreProfile, submitAnswer } from "./domain/study/model.js";
-import { requestRecord, requestApi } from "./api/records.js";
+import { useStudySession } from "./pages/account/use-study-session.js";
 import { createAccountRequests } from "./api/account-requests.js";
-import { createSuggestionRequests, suggestionPagePath } from "./api/suggestions.js";
-import { readSession, writeSession } from "./storage/session.js";
+import { suggestionPagePath } from "./api/suggestions.js";
 import { localLegacyRecord } from "./storage/legacy-record.js";
 
 const loadStudy = () => import("./pages/study/Study.jsx").then(({ Study }) => ({ default: Study }));
@@ -25,16 +22,11 @@ function routeFromHash() {
 }
 
 export function App() {
-  const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
-  const [register, setRegister] = useState(false);
-  const [session, setSession] = useState(null);
-  const activeSession = useRef(null);
-  const pending = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [restoring, setRestoring] = useState(true);
+  const {
+    name, setName, password, setPassword, register, setRegister, session, busy, restoring, status, expireSession,
+    load, logout, saveLegacy, readLegacyFile, selectPosition, selectAnswer, answer, resetAccuracy,
+  } = useStudySession();
   const [route, setRoute] = useState(routeFromHash);
-  const [status, setStatus] = useState({ message: "회원가입 또는 로그인하면 계정의 학습 기록을 이어서 공부할 수 있어요." });
   const level = session?.profile.level ?? "N2";
 
   useEffect(() => {
@@ -43,32 +35,9 @@ export function App() {
     return () => window.removeEventListener("hashchange", syncPage);
   }, []);
 
-  useEffect(() => {
-    const auth = readSession();
-    if (auth) {
-      run("학습 기록을 불러오는 중이에요.", () => restoreSession(auth), "학습 기록을 불러오지 못했어요.", true)
-        .finally(() => setRestoring(false));
-    } else {
-      setRestoring(false);
-      loadQuestionBank().catch(() => {});
-    }
-  }, []);
-
-  function updateSession(next) {
-    activeSession.current = next;
-    setSession(next);
-  }
-
-  const expireSession = useCallback(token => {
-    if (activeSession.current?.token !== token) return;
-    writeSession(null);
-    updateSession(null);
-    setStatus({ message: "로그인 세션이 만료됐어요. 다시 로그인해 주세요.", error: true });
-  }, []);
-
   const token = session?.token;
   const revision = session?.revision;
-  const suggestionRequests = useMemo(() => token ? createSuggestionRequests(token, expireSession) : null, [token, expireSession]);
+  const suggestionRequests = useMemo(() => token ? createAccountRequests("suggestions", token, expireSession) : null, [token, expireSession]);
   const vocabularyRequests = useMemo(() => token ? createAccountRequests("vocabulary", token, expireSession) : null,
     [token, expireSession]);
   const dailyRequests = useMemo(() => token ? createAccountRequests("progress/daily", token, expireSession) : null,
@@ -88,118 +57,6 @@ export function App() {
     if (route === "suggestions") preloadSuggestions();
     if (route === "progress") preloadOverview();
   }, [route, preloadSuggestions, preloadOverview]);
-
-  async function run(message, operation, fallback, restoringSession = false) {
-    pending.current = true;
-    setBusy(true);
-    setStatus({ message });
-    try {
-      await operation();
-    } catch (error) {
-      if (error.status === 401 && (activeSession.current || restoringSession)) {
-        writeSession(null);
-        updateSession(null);
-      }
-      setStatus({ message: error.message || fallback, error: true });
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-
-  function load() {
-    const username = name.trim().normalize("NFC");
-    if (!username || !password || pending.current) return;
-    return run("계정을 확인하는 중이에요.", async () => {
-      const auth = await requestApi(register ? "register" : "login", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      setPassword("");
-      await restoreSession(auth);
-    }, "로그인에 실패했어요.");
-  }
-
-  async function restoreSession(auth) {
-    const [record] = await Promise.all([requestRecord(auth.token), loadQuestionBank()]);
-    const profile = restoreProfile(record.state);
-    writeSession(auth);
-    updateSession({ username: auth.username, token: auth.token, revision: record.revision, profile });
-    setName(auth.username);
-    setStatus({ message: record.revision ? `${auth.username}님의 기록을 불러왔어요.` : `${auth.username}님, 첫 학습을 시작해 보세요.` });
-  }
-
-  function logout() {
-    const current = activeSession.current;
-    if (!current || pending.current) return;
-    return run("로그아웃하는 중이에요.", async () => {
-      await requestApi("logout", { method: "POST" }, current.token);
-      writeSession(null);
-      updateSession(null);
-      setPassword("");
-      setRegister(false);
-      setStatus({ message: "로그아웃했어요." });
-    }, "로그아웃에 실패했어요.");
-  }
-
-  function save(profile, activity) {
-    const current = activeSession.current;
-    if (!profile || !current || pending.current) return;
-    const { username, revision, token } = current;
-    return run(`${username}님의 기록을 저장하는 중이에요.`, async () => {
-      const record = await requestRecord(token, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision, state: profile, activity }),
-      });
-      if (activeSession.current?.token !== token) return;
-      updateSession({ ...current, revision: record.revision, profile });
-      setStatus({ message: `${username}님의 학습 기록이 저장됐어요.` });
-    }, "저장에 실패했어요. 같은 동작을 다시 시도해 주세요.");
-  }
-
-  function saveLegacy(record) {
-    const current = activeSession.current;
-    if (!current || current.profile.solved !== 0 || pending.current) return;
-    const profile = importLegacy(record);
-    if (profile) return save(profile, "import");
-    setStatus({ message: "이전 JLPT PASS에서 내보낸 기록 파일을 선택해 주세요." });
-  }
-
-  async function readLegacyFile(event) {
-    const file = event.target.files[0];
-    event.target.value = "";
-    if (!file || pending.current) return;
-    const current = activeSession.current;
-    try {
-      if (file.size > 1_000_000) throw new Error();
-      const record = JSON.parse(await file.text());
-      if (activeSession.current === current) saveLegacy(record);
-    } catch {
-      if (activeSession.current === current) setStatus({ message: "올바른 JSON 학습 기록 파일을 선택해 주세요." });
-    }
-  }
-
-  function selectAnswer(selected) {
-    const current = activeSession.current;
-    if (!pending.current && !current.profile.checked) {
-      updateSession({ ...current, profile: { ...current.profile, selected } });
-    }
-  }
-
-  function selectPosition(view, level, action) {
-    const current = activeSession.current;
-    if (!current || pending.current) return;
-    updateSession({ ...current, profile: changePosition(current.profile, view, level, action) });
-  }
-
-  function resetAccuracy() {
-    if (pending.current) return;
-    if (window.confirm("이 계정의 모든 등급·분류의 풀이 기록, 오답노트, 일자별 기록을 삭제할까요? 현재 등급의 첫 문제부터 다시 시작합니다.")) {
-      const { profile } = activeSession.current;
-      save(resetStudyProgress(profile), "reset");
-    }
-  }
 
   return <div className="app">
     <header>
@@ -254,7 +111,7 @@ export function App() {
       onPosition={selectPosition}
       onLevel={level => selectPosition(undefined, level)}
       onSelect={selectAnswer}
-      onAnswer={question => save(submitAnswer(activeSession.current.profile, question), "answer")}
+      onAnswer={answer}
       onOverviewIntent={preloadOverview}
       onSuggestionsIntent={preloadSuggestions}
     /></Suspense>}

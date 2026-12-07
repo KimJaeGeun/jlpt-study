@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { jsonOptions } from "../../api/records.js";
 import { Button, Form, Panel } from "../../components/common.jsx";
 import { displayLabels, modes, VocabularyCard } from "./VocabularyCard.jsx";
 
@@ -16,10 +17,6 @@ function percent(number, total) {
   const value = total ? number * 100 / total : 0;
   return value > 0 && value < 0.1 ? "<0.1" : percentFormat.format(value);
 }
-const jsonOptions = (method, values) => ({
-  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(values),
-});
-
 function useVocabularyData(requests, path, version) {
   const [result, setResult] = useState(null);
   const key = path + ":" + version;

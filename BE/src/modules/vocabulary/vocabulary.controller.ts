@@ -1,7 +1,8 @@
 import { All, Controller, Inject, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { AuthService } from "../auth/auth.service";
-import { databaseUnavailable, json } from "../../common/http/response";
+import { readJson } from "../../common/http/request";
+import { databaseUnavailable, json, sendResponse } from "../../common/http/response";
 import { flagColumns, idPattern, preferenceColumns, studyInput, toggleInput, vocabularyQuery } from "./vocabulary.dto";
 import { VocabularyService } from "./vocabulary.service";
 
@@ -12,16 +13,10 @@ const unsupported = () => json({ error: "지원하지 않는 요청입니다." }
 async function readInput(request: Request): Promise<Record<string, unknown> | null> {
   const type = request.headers["content-type"]?.split(";")[0].trim().toLowerCase();
   if (type !== "application/json") return null;
-  request.setEncoding("utf8");
-  let body = "";
-  for await (const chunk of request) body += chunk.slice(0, 1025 - body.length);
-  if (body.length > 1024) return null;
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
+  const body = await readJson(request, 1024);
+  if ("error" in body) return null;
+  const { data } = body;
+  return data !== null && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : null;
 }
 
 @Controller("api/vocabulary")
@@ -40,8 +35,7 @@ export class VocabularyController {
     } catch (error) {
       result = databaseUnavailable(error);
     }
-    result.headers.forEach((value, name) => response.setHeader(name, value));
-    response.status(result.status).end(await result.text());
+    await sendResponse(response, result);
   }
 
   private async getResult(request: Request, userId: string) {

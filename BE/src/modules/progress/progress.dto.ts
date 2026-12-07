@@ -1,3 +1,5 @@
+import { isStudyBitMap } from "../../../../shared/study-bitsets.mjs";
+
 const levels = ["N5", "N4", "N3", "N2", "N1"];
 const tabs = ["vocab", "grammar", "reading", "wrong"];
 const modes = ["all", "new", "wrong"];
@@ -22,6 +24,8 @@ export interface StudyState extends Record<string, unknown> {
   day: string;
   wrong: string[];
   solvedIds?: string[];
+  rounds?: Record<string, string>;
+  mistakes?: Record<string, string>;
   level: string;
   tab: string;
   mode: string;
@@ -31,7 +35,7 @@ export interface StudyState extends Record<string, unknown> {
 }
 
 export interface ProgressRecordDto {
-  state: StudyState | null;
+  state: Record<string, unknown> | null;
   revision: number;
 }
 
@@ -73,6 +77,8 @@ export function isSaveProgress(value: unknown): value is SaveProgressDto {
     count(state.solved) && count(state.correct, state.solved) &&
     count(state.today, state.solved) && isStudyDay(state.day) &&
     validQuestionIds(state.wrong) && validBatches(state.batches) &&
+    (state.rounds === undefined || isStudyBitMap(state.rounds)) &&
+    (state.mistakes === undefined || isStudyBitMap(state.mistakes)) &&
     (state.solvedIds === undefined || validQuestionIds(state.solvedIds)) &&
     levels.includes(state.level) && tabs.includes(state.tab) && modes.includes(state.mode) &&
     (state.idx === -1 || count(state.idx, 2000)) &&
