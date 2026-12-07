@@ -24,6 +24,7 @@ export function Study({ profile, busy, onPosition, onLevel, onSelect, onAnswer, 
       <SelectionButtons items={studyTabs} selected={view} onSelect={onPosition} variant="tab" dataAttribute="data-tab" />
       <a className="tab" href="#progress" onPointerEnter={onOverviewIntent} onFocus={onOverviewIntent}
         onClick={onOverviewIntent}>나의 학습현황</a>
+      <a className="tab" href="#vocabulary">어휘공부</a>
     </nav>
     <div className="layout" id="study" inert={busy}>
       <Panel as="main">
