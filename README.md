@@ -25,16 +25,24 @@ npm run dev
 ## 검증
 
 ```sh
-node --test tests/study.test.mjs
-npm ci
-npm --prefix BE ci
-npm run build
-npm --prefix BE run build
+npm run verify:release
 ```
+
+로컬 실행 절차에서 의존성을 설치한 뒤 실행합니다. 이 명령은 PR의 `Release checks`와 동일하게 전체 테스트, 문제 보기 한국어 해설 엄격 감사, React 번들과 NestJS 타입 검사를 실행합니다.
 
 배포 및 환경변수 설정은 [DEPLOY.md](DEPLOY.md)를 참고하세요. 기존 데이터는 자동으로 삭제·이관하지 않습니다. 운영 대상은 기존 GitHub 저장소의 `main`이며, Cloudflare는 확인한 대상 계정과 D1을 사용합니다.
 
 문제은행 출처: [question-bank-notice.txt](FE/public/question-bank-notice.txt)
+
+## 개발 지침
+
+| 문서 | 적용 범위 |
+| --- | --- |
+| [작업 지침](AGENTS.md) | 변경 전 범위 합의, R01~R15 합격 조건과 검증 기록 |
+| [프로젝트 개발 표준](STANDARDS.md) | 개발·리뷰 기준, PR 검증과 요청별 완료 조건 |
+| [기술 스택 기준](STACKS.md) | React·NestJS·Workers·D1 구성과 검증 명령 |
+| [PR 템플릿](.github/pull_request_template.md) | 변경 목적, 영향 범위, 완료 조건, 검증 증빙 |
+| [어휘공부](VOCABULARY.md) | 학습 기능, 어휘 출처, 시드 재생성과 감사 |
 
 ## 선택지 한국어 뜻 보완 및 검증
 
@@ -46,4 +54,4 @@ npm --prefix BE run build
 - `reports/meaning-audit.json`: 분류별 현황
 - `reports/meaning-unresolved.csv`: 남은 보완 대상과 빈도, 예시 문제 ID
 
-현재 문제은행의 후보 40,046개는 모두 한국어 해설 등록 기준을 통과했습니다. 등록 여부는 자동 검사로 확인하고, 번역 정확도는 일본어 원문과 문맥을 대조해 검수합니다.
+현재 문제은행의 후보 40,045개는 모두 한국어 해설 등록 기준을 통과했습니다. 등록 여부는 자동 검사로 확인하고, 번역 정확도는 일본어 원문과 문맥을 대조해 검수합니다.
