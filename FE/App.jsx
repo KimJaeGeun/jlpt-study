@@ -15,10 +15,12 @@ const loadSuggestions = () => import("./pages/suggestions/Suggestions.jsx");
 const Suggestions = lazy(loadSuggestions);
 const loadOverview = () => import("./pages/overview/StudyOverview.jsx");
 const StudyOverview = lazy(loadOverview);
+const Vocabulary = lazy(() => import("./pages/vocabulary/Vocabulary.jsx"));
 
 function routeFromHash() {
   if (location.hash === "#suggestions") return "suggestions";
   if (location.hash === "#progress") return "progress";
+  if (location.hash === "#vocabulary") return "vocabulary";
   return "study";
 }
 
@@ -67,6 +69,8 @@ export function App() {
   const token = session?.token;
   const revision = session?.revision;
   const suggestionRequests = useMemo(() => token ? createSuggestionRequests(token, expireSession) : null, [token, expireSession]);
+  const vocabularyRequests = useMemo(() => token ? createAccountRequests("vocabulary", token, expireSession) : null,
+    [token, expireSession]);
   const dailyRequests = useMemo(() => token ? createAccountRequests("progress/daily", token, expireSession) : null,
     [token, expireSession, revision]);
   const preloadSuggestions = useCallback(() => {
@@ -221,6 +225,15 @@ export function App() {
         <input id="importFile" type="file" accept=".json,application/json" disabled={busy} onChange={readLegacyFile} />
       </details>}
     </Panel>
+    {route === "study" && !session && !restoring && <nav aria-label="학습 화면 이동">
+      <a className="tab" href="#vocabulary">어휘공부</a>
+    </nav>}
+    {route === "vocabulary" && <Suspense fallback={<p role="status">어휘공부를 여는 중이에요.</p>}>
+      {session ? <Vocabulary key={session.token} requests={vocabularyRequests} initialLevel={level} /> :
+        !restoring && <Panel><h2>어휘공부</h2><p>로그인하면 어휘를 공부하고 암기 기록을 저장할 수 있어요.</p>
+          <a className="tab" href="#">문제 풀이</a>
+        </Panel>}
+    </Suspense>}
     {route === "suggestions" && <>
       <nav className="suggestions-navigation" aria-label="학습 화면 이동">
         <a className="secondary suggestions-back" href="#">학습 화면으로</a>

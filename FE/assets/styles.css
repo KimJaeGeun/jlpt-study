@@ -120,3 +120,71 @@ a.tab:hover { border-color: var(--blue); }
 @media (max-width: 760px) {
   .study-overview-levels { grid-template-columns: 1fr; }
 }
+
+.vocabulary { display: grid; gap: 1rem; }
+.vocabulary h2 { margin-top: 0; }
+.vocabulary-toolbar, .vocabulary-actions, .vocabulary-controls {
+  display: flex;
+  gap: .6rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.vocabulary-toolbar { justify-content: space-between; margin-block: .65rem; }
+.vocabulary-actions label, .vocabulary-controls label, .vocabulary-search { display: grid; gap: .25rem; }
+.vocabulary-controls { padding: 0; border: 0; margin: .6rem 0; min-width: 0; }
+.vocabulary-controls legend { margin-bottom: .35rem; font-weight: 700; }
+.vocabulary-controls .vocabulary-toggle { display: inline-flex; align-items: center; gap: .25rem; }
+.vocabulary-toggle input { width: auto; }
+.vocabulary-search { flex: 1 1 15rem; min-width: 0; }
+.vocabulary-toolbar button[type="submit"] { align-self: end; flex: 0 0 auto; }
+.vocabulary input[type="search"], .vocabulary select {
+  max-width: 100%;
+  padding: .55rem .7rem;
+  font: inherit;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.vocabulary-stats, .vocabulary-levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .5rem;
+}
+.vocabulary-stats div, .vocabulary-levels button { padding: .55rem .7rem; }
+.vocabulary-stats dd { margin: .2rem 0 0; font-size: 1.25rem; font-weight: 700; }
+.vocabulary-levels button { display: grid; gap: .2rem; text-align: left; white-space: normal; }
+.vocabulary-levels button span { font-size: .85rem; }
+.vocabulary-list { padding: 0; margin: 0; list-style: none; }
+.vocabulary-entry {
+  display: flex;
+  justify-content: space-between;
+  gap: .8rem;
+  padding: .85rem 0;
+  border-top: 1px solid var(--line);
+}
+.vocabulary-entry-text { display: grid; gap: .2rem; min-width: 0; overflow-wrap: anywhere; }
+.vocabulary-word { font-size: 1.2rem; }
+.vocabulary [aria-pressed="true"].secondary { font-weight: 800; text-decoration: underline; }
+.vocabulary-pagination { justify-content: center; margin-top: .75rem; }
+.vocabulary-card progress { width: 100%; accent-color: var(--blue); }
+.vocabulary-card-face {
+  display: grid;
+  place-content: center;
+  gap: .65rem;
+  width: 100%;
+  padding: 1rem;
+  background: var(--blue2);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 12rem;
+  margin-block: .7rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.vocabulary-card-face strong { font-size: clamp(1.35rem, 4vw, 2.25rem); }
+@media (max-width: 720px) {
+  .vocabulary-entry { flex-direction: column; }
+  .vocabulary-actions label, .vocabulary-actions select { max-width: 100%; }
+}
