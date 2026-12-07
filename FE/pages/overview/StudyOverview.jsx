@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Panel, SelectionButtons, ValueList } from "../../components/common.jsx";
-import { labels, levels } from "../../data/question-bank/bank.js";
+import { Button, Panel, ValueList } from "../../components/common.jsx";
+import { labels } from "../../data/question-bank/bank.js";
 import { accuracyLabel, onCurrentDay, studyOverview, studySummary } from "../../domain/study/model.js";
 import DailyStudyChart from "./DailyStudyChart.jsx";
 import { useCachedAccountData } from "../../api/use-cached-account-data.js";
 
 const numberFormat = new Intl.NumberFormat("ko-KR");
 const count = value => `${numberFormat.format(value)}문제`;
-const levelChoices = levels.map(level => [level, level]);
 
 function ProgressValue({ completed, total, label }) {
   return <div className="study-progress-value">
@@ -67,8 +66,7 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
   const current = onCurrentDay(profile);
   const { accuracy, streak, mistakeCount } = studySummary(current);
   const overview = studyOverview(current);
-  const [selected, setSelected] = useState(current.level);
-  const selectedLevel = overview.find(row => row.level === selected);
+  const selectedLevel = overview.find(row => row.level === current.level);
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, []);
 
@@ -89,7 +87,6 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
           ["오늘 푼 문제", count(current.today), "overviewToday"],
           ["연속 학습", `${streak}일`, "streak"],
           ["선택 등급 오답 노트", count(mistakeCount), "wrongTotal"],
-          ["선택 등급", current.level, "currentLevel"],
         ]} />
       </Panel>
       <div className="study-overview-levels">
@@ -107,10 +104,6 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
         </Panel>
         <Panel as="section" aria-labelledby="study-category-summary-title">
           <h3 id="study-category-summary-title">분류별 진행 상태</h3>
-          <div className="levelgrid study-overview-level-grid" role="group" aria-label="상세 통계를 볼 등급">
-            <SelectionButtons items={levelChoices} selected={selected} onSelect={setSelected}
-              variant="level" dataAttribute="data-overview-level" />
-          </div>
           <p className="small muted">오답노트 비율은 분류 전체 문항 수를 기준으로 계산해요.</p>
           <table className="study-overview-table">
             <thead><tr><th scope="col">분류</th><th scope="col">진도</th><th scope="col">오답 노트</th></tr></thead>
@@ -119,7 +112,7 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
                 {labels[category.part]}{category.isWeak && <span className="study-weak-badge">약점</span>}
                 <span className="small muted study-cycle">{category.cycle}회차</span>
               </th>
-              <td><ProgressValue {...category} label={`${selected} ${labels[category.part]} 진도`} /></td>
+              <td><ProgressValue {...category} label={`${current.level} ${labels[category.part]} 진도`} /></td>
               <td>
                 {count(category.mistakes)}
                 <span className="small muted study-cycle">{(category.mistakes / category.total * 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%</span>

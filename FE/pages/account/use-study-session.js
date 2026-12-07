@@ -68,7 +68,8 @@ export function useStudySession() {
     }
     const profile = restoreProfile(record.state);
     writeSession(auth);
-    updateSession({ username: auth.username, token: auth.token, revision: record.revision, profile });
+    updateSession({ username: auth.username, token: auth.token, revision: record.revision,
+      dailyRevision: record.revision, profile });
     setName(auth.username);
     setStatus({ message: record.revision ? `${auth.username}님의 기록을 불러왔어요.` : `${auth.username}님, 첫 학습을 시작해 보세요.` });
   }, [updateSession]);
@@ -96,8 +97,10 @@ export function useStudySession() {
       if (!Number.isSafeInteger(record?.revision) || record.revision <= revision) {
         throw new Error("학습 기록 저장 응답을 확인해 주세요.");
       }
-      updateSession({ ...current, revision: record.revision, profile });
-      setStatus({ message: `${username}님의 학습 기록이 저장됐어요.` });
+      updateSession({ ...current, revision: record.revision, profile,
+        dailyRevision: activity === "position" ? current.dailyRevision : record.revision });
+      setStatus({ message: activity === "position" ? `학습 등급을 ${profile.level}로 변경했어요.` :
+        `${username}님의 학습 기록이 저장됐어요.` });
     }, "저장에 실패했어요. 같은 동작을 다시 시도해 주세요.");
   }
 
@@ -136,6 +139,12 @@ export function useStudySession() {
     updateSession({ ...current, profile: changePosition(current.profile, view, level, action) });
   }
 
+  function selectLevel(level) {
+    const current = activeSession.current;
+    if (!current || pending.current || level === current.profile.level) return;
+    return save(changePosition(current.profile, current.profile.view, level), "position");
+  }
+
   function answer(question) {
     const current = activeSession.current;
     if (current && !pending.current) return save(submitAnswer(current.profile, question), "answer");
@@ -162,6 +171,6 @@ export function useStudySession() {
 
   return {
     name, setName, password, setPassword, register, setRegister, session, busy, restoring, status, expireSession,
-    load, logout, saveLegacy, readLegacyFile, selectPosition, selectAnswer, answer, resetAccuracy,
+    load, logout, saveLegacy, readLegacyFile, selectLevel, selectPosition, selectAnswer, answer, resetAccuracy,
   };
 }

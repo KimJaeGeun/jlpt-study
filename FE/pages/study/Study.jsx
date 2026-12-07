@@ -1,5 +1,5 @@
 import { Button, Panel, SelectionButtons, ValueList } from "../../components/common.jsx";
-import { labels, levels, questionsById } from "../../data/question-bank/bank.js";
+import { labels, questionsById } from "../../data/question-bank/bank.js";
 import { batchInfo, onCurrentDay, questionForProfile, studySummary } from "../../domain/study/model.js";
 import { Question } from "./Question.jsx";
 
@@ -7,9 +7,7 @@ const studyTabs = [
   ["vocab", "📚 어휘"], ["grammar", "✍️ 문법"], ["reading", "📖 독해"],
   ["exam", labels.exam], ["wrong", "↻ 오답 노트"],
 ];
-const studyLevels = levels.map(level => [level, level]);
-
-export function Study({ profile, busy, onPosition, onLevel, onSelect, onAnswer, onOverviewIntent, onSuggestionsIntent }) {
+export function Study({ profile, busy, onPosition, onSelect, onAnswer, onOverviewIntent, onSuggestionsIntent }) {
   const current = onCurrentDay(profile);
   const { view, level, checked, today, exam } = current;
   const question = questionForProfile(questionsById.get(current.questionId), current);
@@ -37,7 +35,7 @@ export function Study({ profile, busy, onPosition, onLevel, onSelect, onAnswer, 
         ]} />
         <div className="sectionhead">
           <span className="small muted" id="qCount">{view === "wrong" ? `현재 오답 ${total}개` : `${completed} / ${total}문항`}</span>
-          <span className="small muted" id="levelLabel">{level} {labels[view === "exam" && question ? question.type : view]}</span>
+          {view === "exam" && question && <span className="small muted">{labels[question.type]}</span>}
         </div>
         <div className="progress"><i id="bar" style={{ width: total ? `${Math.min(100, completed / total * 100)}%` : "0%" }} /></div>
         {batch && completed === total && <p className="batch-complete" role="status">100문제 묶음 완료! 다음 묶음에서 이어서 학습할 수 있어요.</p>}
@@ -50,13 +48,6 @@ export function Study({ profile, busy, onPosition, onLevel, onSelect, onAnswer, 
         </div>
       </Panel>
       <aside>
-        <Panel className="sidebox">
-          <h3>학습 등급 선택</h3>
-          <div className="levelgrid" id="levels">
-            <SelectionButtons items={studyLevels} selected={level} onSelect={onLevel} variant="level" dataAttribute="data-l" />
-          </div>
-          <p className="small muted" style={{ margin: "11px 0 0" }}>전체 등급을 지원하며 N2가 기본 선택입니다.</p>
-        </Panel>
         <Panel className="sidebox">
           <h3>문제은행 안내</h3>
           <p className="small muted" style={{ lineHeight: 1.8, margin: 0 }}>

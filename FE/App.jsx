@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Panel } from "./components/common.jsx";
+import { Button, Panel, SelectionButtons } from "./components/common.jsx";
 import { AccountForm } from "./pages/account/AccountForm.jsx";
 import { useStudySession } from "./pages/account/use-study-session.js";
 import { createAccountRequests } from "./api/account-requests.js";
 import { suggestionPagePath } from "./api/suggestions.js";
+import { levels } from "./data/question-bank/bank.js";
 import { localLegacyRecord } from "./storage/legacy-record.js";
 
 const loadStudy = () => import("./pages/study/Study.jsx").then(({ Study }) => ({ default: Study }));
@@ -13,6 +14,7 @@ const Suggestions = lazy(loadSuggestions);
 const loadOverview = () => import("./pages/overview/StudyOverview.jsx");
 const StudyOverview = lazy(loadOverview);
 const Vocabulary = lazy(() => import("./pages/vocabulary/Vocabulary.jsx"));
+const studyLevels = levels.map(level => [level, level]);
 
 function routeFromHash() {
   if (location.hash === "#suggestions") return "suggestions";
@@ -24,10 +26,11 @@ function routeFromHash() {
 export function App() {
   const {
     name, setName, password, setPassword, register, setRegister, session, busy, restoring, status, expireSession,
-    load, logout, saveLegacy, readLegacyFile, selectPosition, selectAnswer, answer, resetAccuracy,
+    load, logout, saveLegacy, readLegacyFile, selectLevel, selectPosition, selectAnswer, answer, resetAccuracy,
   } = useStudySession();
   const [route, setRoute] = useState(routeFromHash);
-  const level = session?.profile.level ?? "N2";
+  const [vocabularyBusy, setVocabularyBusy] = useState(false);
+  const level = session?.profile.level;
 
   useEffect(() => {
     const syncPage = () => setRoute(routeFromHash());
@@ -36,12 +39,12 @@ export function App() {
   }, []);
 
   const token = session?.token;
-  const revision = session?.revision;
+  const dailyRevision = session?.dailyRevision;
   const suggestionRequests = useMemo(() => token ? createAccountRequests("suggestions", token, expireSession) : null, [token, expireSession]);
   const vocabularyRequests = useMemo(() => token ? createAccountRequests("vocabulary", token, expireSession) : null,
     [token, expireSession]);
   const dailyRequests = useMemo(() => token ? createAccountRequests("progress/daily", token, expireSession) : null,
-    [token, expireSession, revision]);
+    [token, expireSession, dailyRevision]);
   const preloadSuggestions = useCallback(() => {
     if (!suggestionRequests) return;
     loadSuggestions().catch(() => {});
@@ -59,13 +62,18 @@ export function App() {
   }, [route, preloadSuggestions, preloadOverview]);
 
   return <div className="app">
-    <header>
+    <header className="app-header">
       <div><div className="brand">JLPT <span>PASS</span></div><div className="sub">일본어 능력시험 합격 학습 플랫폼</div></div>
-      <div className="topright"><div className="pill">🎯 목표 등급 <b id="goalLabel">{level}</b></div></div>
+      {session && <fieldset className="study-level-control" disabled={busy || vocabularyBusy}>
+        <legend>학습 등급</legend>
+        <div className="levelgrid">
+          <SelectionButtons items={studyLevels} selected={level} onSelect={selectLevel}
+            variant="level" dataAttribute="data-study-level" />
+        </div>
+      </fieldset>}
     </header>
     <section className="hero">
       <div><h1>오늘도 한 단계 합격에 가까워지기</h1><p>N5부터 N1까지, 어휘 · 문법 · 독해를 체계적으로 학습하세요.</p></div>
-      <div className="tag">현재 집중 등급　<b id="focusLevel">{level}</b></div>
     </section>
     <Panel className="profile">
       {session ? <div className="account-bar"><strong>{session.username}님</strong><Button variant="secondary" disabled={busy} onClick={logout}>로그아웃</Button></div> : !restoring && <AccountForm
@@ -86,7 +94,8 @@ export function App() {
       <a className="tab" href="#vocabulary">어휘공부</a>
     </nav>}
     {route === "vocabulary" && <Suspense fallback={<p role="status">어휘공부를 여는 중이에요.</p>}>
-      {session ? <Vocabulary key={session.token} requests={vocabularyRequests} initialLevel={level} /> :
+      {session ? <Vocabulary key={session.token} requests={vocabularyRequests} level={level}
+        disabled={busy} onBusyChange={setVocabularyBusy} /> :
         !restoring && <Panel><h2>어휘공부</h2><p>로그인하면 어휘를 공부하고 암기 기록을 저장할 수 있어요.</p>
           <a className="tab" href="#">문제 풀이</a>
         </Panel>}
@@ -102,14 +111,13 @@ export function App() {
     </>}
     {route === "progress" && <Suspense fallback={<p role="status">학습현황을 여는 중이에요.</p>}>
       {session ? <StudyOverview key={session.token} profile={session.profile} busy={busy}
-        historyKey={revision} requests={dailyRequests} onReset={resetAccuracy} /> :
+        historyKey={dailyRevision} requests={dailyRequests} onReset={resetAccuracy} /> :
         !restoring && <Panel className="study-overview-signin">
           <p>로그인하면 나의 학습현황을 볼 수 있어요.</p><a className="tab" href="#">학습 화면으로</a>
         </Panel>}
     </Suspense>}
     {session && route === "study" && <Suspense fallback={<p role="status">학습 화면을 여는 중이에요.</p>}><Study profile={session.profile} busy={busy}
       onPosition={selectPosition}
-      onLevel={level => selectPosition(undefined, level)}
       onSelect={selectAnswer}
       onAnswer={answer}
       onOverviewIntent={preloadOverview}

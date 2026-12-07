@@ -7,6 +7,23 @@ import { questionPrompt } from '../FE/domain/study/question-prompt.js';
 import { isSaveProgress } from '../BE/src/modules/progress/progress.dto.ts';
 await loadQuestionBank();
 
+test('account level changes preserve separate quiz progress when persisted as a position change', () => {
+  const n5 = changePosition(restoreProfile(null), "vocab", "N5");
+  const question = questionsById.get(n5.questionId);
+  const answered = submitAnswer({ ...n5, selected: question.c }, question);
+  const changed = changePosition(answered, answered.view, "N1");
+  assert.equal(changed.level, "N1");
+  assert.equal(changed.solved, 1);
+  assert.deepEqual(changed.batches["N5:vocab"], answered.batches["N5:vocab"]);
+  assert.ok(isSaveProgress({ state: changed, revision: 1, activity: "position" }));
+
+  const restored = restoreProfile(JSON.parse(JSON.stringify(changed)));
+  assert.equal(restored.level, "N1");
+  const resumed = changePosition(restored, restored.view, "N5");
+  assert.equal(questionsById.get(resumed.questionId).index, answered.batches["N5:vocab"].sequence[1]);
+  assert.equal(resumed.batches["N1:vocab"].done, 0);
+});
+
 test('progress rejects malformed bitsets and restores valid groups from older stored records', () => {
   const profile = restoreProfile(null);
   assert.ok(isSaveProgress({ revision: 1, state: profile }));
