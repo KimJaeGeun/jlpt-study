@@ -1,10 +1,19 @@
 const key = "jlptpass.session";
 
+/** @typedef {{token: string, username: string, expiresAt: number}} AuthSession */
+
+/** @param {unknown} value @returns {value is AuthSession} */
+export function isSession(value) {
+  if (!value || typeof value !== "object") return false;
+  const { token, username, expiresAt } = /** @type {Record<string, unknown>} */ (value);
+  return typeof token === "string" && token.length > 0 && typeof username === "string" &&
+    typeof expiresAt === "number" && Number.isFinite(expiresAt);
+}
+
 export function readSession() {
   try {
     const auth = JSON.parse(sessionStorage.getItem(key));
-    if (typeof auth?.token === "string" && typeof auth.username === "string" &&
-        Number.isFinite(auth.expiresAt) && auth.expiresAt > Date.now()) return auth;
+    if (isSession(auth) && auth.expiresAt > Date.now()) return auth;
     writeSession(null);
   } catch {
     writeSession(null);
@@ -12,6 +21,7 @@ export function readSession() {
   return null;
 }
 
+/** @param {AuthSession | null} auth */
 export function writeSession(auth) {
   try {
     if (!auth) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { jsonOptions } from "../../api/records.js";
 import { Button, Form, Panel } from "../../components/common.jsx";
 import { displayLabels, modes, VocabularyCard } from "./VocabularyCard.jsx";
 
@@ -16,10 +17,6 @@ function percent(number, total) {
   const value = total ? number * 100 / total : 0;
   return value > 0 && value < 0.1 ? "<0.1" : percentFormat.format(value);
 }
-const jsonOptions = (method, values) => ({
-  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(values),
-});
-
 function useVocabularyData(requests, path, version) {
   const [result, setResult] = useState(null);
   const key = path + ":" + version;
@@ -58,8 +55,8 @@ function Entry({ item, preferences, busy, onFlag, onStudy }) {
   </li>;
 }
 
-export default function Vocabulary({ requests, initialLevel }) {
-  const [level, setLevel] = useState(initialLevel);
+export default function Vocabulary({ requests, level, disabled, onBusyChange }) {
+  const [previousLevel, setPreviousLevel] = useState(level);
   const [group, setGroup] = useState("");
   const [pos, setPos] = useState("");
   const [filter, setFilter] = useState("all");
@@ -68,13 +65,20 @@ export default function Vocabulary({ requests, initialLevel }) {
   const [page, setPage] = useState(1);
   const [mode, setMode] = useState("word");
   const [session, setSession] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState(false);
+  const busy = disabled || running;
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [summaryVersion, setSummaryVersion] = useState(0);
   const [listVersion, setListVersion] = useState(0);
   const [preferences, setPreferences] = useState(null);
   const pendingEvents = useRef(new Map());
+
+  if (previousLevel !== level) {
+    setPreviousLevel(level);
+    setGroup("");
+    resetView();
+  }
 
   const query = new URLSearchParams({ level, pos, filter, q: search, page });
   if (group) query.set("group", group);
@@ -100,7 +104,8 @@ export default function Vocabulary({ requests, initialLevel }) {
 
   async function run(action) {
     if (busy) return;
-    setBusy(true);
+    setRunning(true);
+    onBusyChange(true);
     setError("");
     setNotice("");
     try {
@@ -108,7 +113,8 @@ export default function Vocabulary({ requests, initialLevel }) {
     } catch (failure) {
       setError(failure.message);
     } finally {
-      setBusy(false);
+      setRunning(false);
+      onBusyChange(false);
     }
   }
 
@@ -171,7 +177,7 @@ export default function Vocabulary({ requests, initialLevel }) {
   }
 
   return <section className="vocabulary" aria-labelledby="vocabulary-title">
-    <nav aria-label="학습 화면 이동" className="vocabulary-actions">
+    <nav aria-label="학습 화면 이동" className="vocabulary-actions" inert={busy}>
       <a className="tab" href="#">문제 풀이</a>
       <a className="tab" href="#progress">나의 학습현황</a>
     </nav>
@@ -189,16 +195,10 @@ export default function Vocabulary({ requests, initialLevel }) {
             ["전체 암기율", percent(summary.data.totals.mastered, summary.data.totals.total) + "%"],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value.toLocaleString("ko-KR")}</dd></div>)}
         </dl>
-        <div className="vocabulary-levels" aria-label="어휘 등급">
-          {summary.data.levels.map(row => <Button key={row.level} variant={row.level === level ? "tab active" : "tab"}
-            aria-pressed={row.level === level} disabled={busy} onClick={() => {
-              if (row.level !== level) { setLevel(row.level); setGroup(""); resetView(); }
-            }}>
-            <strong>{row.level}</strong>
-            <span>전체 {row.total.toLocaleString("ko-KR")} · 암기 {row.mastered.toLocaleString("ko-KR")}</span>
-            <span>학습 {percent(row.studied, row.total)}%</span>
-          </Button>)}
-        </div>
+        {activeLevel && <p className="muted small">
+          선택 등급 {activeLevel.total.toLocaleString("ko-KR")}개 · 학습 {percent(activeLevel.studied, activeLevel.total)}% ·
+          {" "}암기 {activeLevel.mastered.toLocaleString("ko-KR")}개
+        </p>}
       </>}
     </Panel>
 

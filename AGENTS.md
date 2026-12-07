@@ -1,8 +1,19 @@
 # JLPT Study 개발 지침
 
+## 적용 표준
+
+첨부 개발표준 v0.1을 [프로젝트 개발 표준](STANDARDS.md)과 [기술 스택 기준](STACKS.md)에 반영했다. 이 문서의 R01~R15와 [배포 절차](DEPLOY.md)는 JLPT Study의 구체적인 합격 조건과 운영 절차를 정의한다.
+
+| 작업 유형 | 먼저 확인할 기준 |
+| --- | --- |
+| 모든 코드 변경 | [개발 표준의 코드와 구조](STANDARDS.md#코드와-구조) 및 [검증과 증빙](STANDARDS.md#검증과-증빙) |
+| 화면·컴포넌트 | 아래 프런트엔드 지침 및 [React 기준](STACKS.md#react) |
+| API·인증·DB | 아래 백엔드 지침 및 [NestJS와 Workers](STACKS.md#nestjs와-workers), [D1과 배포 환경](STACKS.md#d1과-배포-환경) |
+| PR·CI·배포 | [요청별 완료 조건](STANDARDS.md#pr과-배포), [PR 템플릿](.github/pull_request_template.md), [DEPLOY.md](DEPLOY.md) |
+
 ## 작업 절차
 
-- PR을 생성하거나 갱신할 때는 `.github/pull_request_template.md`를 사용한다. `내용`에 대응 완료된 요구사항과 검증 결과를 기재하고, 미검증 항목이나 후속 작업은 `공유할 점`에 남긴다.
+- PR을 생성하거나 갱신할 때는 `.github/pull_request_template.md`를 사용한다. `내용`에 변경·영향 범위, 요구사항 ID별 완료 조건과 검증 결과를 기재한다. 미검증 항목, 사유와 후속 작업은 `공유할 점`에 남긴다.
 
 - 변경 전 작업 범위의 소스, 의존성 및 배포 설정에서 현재 기술 구성을 확인한다. 목표 구성은 프런트엔드 React와 백엔드 NestJS다.
 - 파일을 수정하기 전에 변경 범위, 영향을 받을 기존 화면·기능·API·저장 데이터·배포 경로, 검증 방법을 브리핑하고 사용자 확인을 받은 뒤 작업한다. 이미 확인받은 범위는 다시 묻지 않는다. 범위가 실질적으로 넓어지면 추가 영향을 공유하고 확인을 받는다.

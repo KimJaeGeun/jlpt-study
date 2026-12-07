@@ -4,7 +4,47 @@ import { bank, loadQuestionBank, questionsById } from '../FE/data/question-bank/
 import { batchInfo, changePosition, importLegacy, onCurrentDay, questionForProfile, resetStudyProgress, restoreProfile, submitAnswer, reviewPool, studyOverview } from '../FE/domain/study/model.js';
 import { choiceMeaning, choiceMeaningInfo, plain } from '../FE/domain/study/meanings.js';
 import { questionPrompt } from '../FE/domain/study/question-prompt.js';
+import { isSaveProgress } from '../BE/src/modules/progress/progress.dto.ts';
 await loadQuestionBank();
+
+test('account level changes preserve separate quiz progress when persisted as a position change', () => {
+  const n5 = changePosition(restoreProfile(null), "vocab", "N5");
+  const question = questionsById.get(n5.questionId);
+  const answered = submitAnswer({ ...n5, selected: question.c }, question);
+  const changed = changePosition(answered, answered.view, "N1");
+  assert.equal(changed.level, "N1");
+  assert.equal(changed.solved, 1);
+  assert.deepEqual(changed.batches["N5:vocab"], answered.batches["N5:vocab"]);
+  assert.ok(isSaveProgress({ state: changed, revision: 1, activity: "position" }));
+
+  const restored = restoreProfile(JSON.parse(JSON.stringify(changed)));
+  assert.equal(restored.level, "N1");
+  const resumed = changePosition(restored, restored.view, "N5");
+  assert.equal(questionsById.get(resumed.questionId).index, answered.batches["N5:vocab"].sequence[1]);
+  assert.equal(resumed.batches["N1:vocab"].done, 0);
+});
+
+test('progress rejects malformed bitsets and restores valid groups from older stored records', () => {
+  const profile = restoreProfile(null);
+  assert.ok(isSaveProgress({ revision: 1, state: profile }));
+  const malformed = {
+    ...profile, solved: 7, correct: 5,
+    mistakes: { "N2:vocab": "not base64!", "N2:grammar": "AQ==" },
+    rounds: { "N2:reading": {}, "N2:grammar": "AQ==" },
+  };
+  assert.equal(isSaveProgress({ revision: 1, state: malformed }), false);
+  const restored = restoreProfile(malformed);
+  assert.deepEqual(restored.mistakes, { "N2:grammar": "AQ==" });
+  assert.deepEqual(restored.rounds, { "N2:grammar": "AQ==" });
+  assert.equal(restored.solved, 7);
+  assert.equal(studyOverview(restored).find(row => row.level === "N2").mistakes, 1);
+  assert.ok(isSaveProgress({ revision: 1, state: restored }));
+
+  const { rounds, mistakes, ...older } = profile;
+  const legacy = { ...older, wrong: ["N2:grammar:0"], solvedIds: ["N2:grammar:0"] };
+  assert.ok(isSaveProgress({ revision: 1, state: legacy }));
+  assert.deepEqual(restoreProfile(legacy).mistakes, { "N2:grammar": "AQ==" });
+});
 
 test('kanji-reading choices share the full visible hiragana ending', () => {
   let matching = 0;

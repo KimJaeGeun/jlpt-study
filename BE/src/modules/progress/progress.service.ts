@@ -10,7 +10,10 @@ export class ProgressService {
     const row = await env.DB.prepare(
       "SELECT state_json, revision FROM account_study_progress WHERE user_id = ?",
     ).bind(userId).first<{ state_json: string; revision: number }>();
-    return row ? { state: JSON.parse(row.state_json), revision: row.revision } : { state: null, revision: 0 };
+    if (!row) return { state: null, revision: 0 };
+    const state: unknown = JSON.parse(row.state_json);
+    if (!state || typeof state !== "object" || Array.isArray(state)) throw new Error("Invalid saved study record.");
+    return { state: state as Record<string, unknown>, revision: row.revision };
   }
 
   async findDaily(userId: string, before?: string): Promise<DailyStudyPageDto> {

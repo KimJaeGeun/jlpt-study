@@ -1,28 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { suggestionPagePath } from "../../api/suggestions.js";
+import { useCachedAccountData } from "../../api/use-cached-account-data.js";
 import { Button, Form, Panel } from "../../components/common.jsx";
 
 const maxImageBytes = 5_000_000;
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
-
-function useBoardData(requests, path) {
-  const [result, setResult] = useState(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    requests.read(path)
-      .then(data => {
-        if (active) setResult({ path, attempt, data });
-      })
-      .catch(error => {
-        if (active) setResult({ path, attempt, error: error.message });
-      });
-    return () => { active = false; };
-  }, [requests, path, attempt]);
-  const current = result?.path === path && result.attempt === attempt ? result : null;
-  return { data: current?.data ?? requests.peek(path), error: current?.error, retry: () => setAttempt(attempt + 1) };
-}
 
 function LoadingState({ error, retry }) {
   return error ? <div>
@@ -32,7 +15,7 @@ function LoadingState({ error, retry }) {
 }
 
 function SuggestionList({ requests, page, onPage, onOpen }) {
-  const { data, error, retry } = useBoardData(requests, suggestionPagePath(page));
+  const { data, error, retry } = useCachedAccountData(requests, suggestionPagePath(page));
   if (!data) return <LoadingState error={error} retry={retry} />;
   if (!data.posts.length) return <p className="empty">등록된 건의글이 없어요.</p>;
   return <>
@@ -165,7 +148,7 @@ function SuggestionImage({ api, id }) {
 
 function SuggestionDetail({ requests, summary, onBack, onDeleted }) {
   const { id } = summary;
-  const { data: post, error, retry } = useBoardData(requests, `/${id}`);
+  const { data: post, error, retry } = useCachedAccountData(requests, `/${id}`);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");

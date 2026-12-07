@@ -29,6 +29,7 @@ export async function verifyApi(api, origin) {
     await verifyAuthenticatedRoute(api + '/api/progress', origin, 'PUT');
     await verifyAuthenticatedRoute(api + '/api/progress/daily', origin, 'GET');
     await verifyAuthenticatedRoute(api + '/api/suggestions', origin, 'DELETE', api + '/api/suggestions/00000000-0000-0000-0000-000000000000');
+    await verifyAuthenticatedRoute(api + '/api/vocabulary/summary', origin, 'GET');
   });
   console.log('Worker HTTP and CORS checks passed.');
 }

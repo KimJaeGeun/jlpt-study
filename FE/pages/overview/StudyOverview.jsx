@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Panel, SelectionButtons, ValueList } from "../../components/common.jsx";
-import { labels, levels } from "../../data/question-bank/bank.js";
+import { Button, Panel, ValueList } from "../../components/common.jsx";
+import { labels } from "../../data/question-bank/bank.js";
 import { accuracyLabel, onCurrentDay, studyOverview, studySummary } from "../../domain/study/model.js";
 import DailyStudyChart from "./DailyStudyChart.jsx";
+import { useCachedAccountData } from "../../api/use-cached-account-data.js";
 
 const numberFormat = new Intl.NumberFormat("ko-KR");
 const count = value => `${numberFormat.format(value)}문제`;
-const levelChoices = levels.map(level => [level, level]);
 
 function ProgressValue({ completed, total, label }) {
   return <div className="study-progress-value">
@@ -17,27 +17,12 @@ function ProgressValue({ completed, total, label }) {
 
 function DailyStudy({ requests, currentDay, solvedToday }) {
   const [pages, setPages] = useState([""]);
-  const [result, setResult] = useState(null);
-  const [attempt, setAttempt] = useState(0);
   const [latest, setLatest] = useState(null);
   const [showValues, setShowValues] = useState(false);
   const before = pages.at(-1);
   const path = before ? `?before=${before}` : "";
 
-  useEffect(() => {
-    let active = true;
-    requests.read(path).then(data => {
-      if (!active) return;
-      setResult({ path, attempt, data });
-      if (!before) setLatest(data);
-    }, error => {
-      if (active) setResult({ path, attempt, error: error.message });
-    });
-    return () => { active = false; };
-  }, [requests, path, before, attempt]);
-
-  const current = result?.path === path && result.attempt === attempt ? result : null;
-  const data = current?.data ?? requests.peek(path);
+  const { data, error, retry } = useCachedAccountData(requests, path, before ? undefined : setLatest);
   const recent = before ? latest : data ?? latest;
   const today = recent?.days.find(record => record.day === currentDay) ??
     { day: currentDay, solved: solvedToday, correct: solvedToday === 0 ? 0 : null };
@@ -49,9 +34,9 @@ function DailyStudy({ requests, currentDay, solvedToday }) {
       <dl><dt>풀이</dt><dd>{count(today.solved)}</dd></dl>
       <dl><dt>정답</dt><dd>{today.correct === null ? "미기록" : count(today.correct)}</dd></dl>
     </div>
-    {!data ? current?.error ? <div>
-      <p className="study-overview-error" role="alert">{current.error}</p>
-      <Button variant="secondary" onClick={() => setAttempt(attempt + 1)}>다시 시도</Button>
+    {!data ? error ? <div>
+      <p className="study-overview-error" role="alert">{error}</p>
+      <Button variant="secondary" onClick={retry}>다시 시도</Button>
     </div> : <p className="muted" role="status">일자별 기록을 불러오는 중이에요.</p> :
       days.length ? <>
         <DailyStudyChart days={days} />
@@ -81,8 +66,7 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
   const current = onCurrentDay(profile);
   const { accuracy, streak, mistakeCount } = studySummary(current);
   const overview = studyOverview(current);
-  const [selected, setSelected] = useState(current.level);
-  const selectedLevel = overview.find(row => row.level === selected);
+  const selectedLevel = overview.find(row => row.level === current.level);
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, []);
 
@@ -103,7 +87,6 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
           ["오늘 푼 문제", count(current.today), "overviewToday"],
           ["연속 학습", `${streak}일`, "streak"],
           ["선택 등급 오답 노트", count(mistakeCount), "wrongTotal"],
-          ["선택 등급", current.level, "currentLevel"],
         ]} />
       </Panel>
       <div className="study-overview-levels">
@@ -121,10 +104,6 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
         </Panel>
         <Panel as="section" aria-labelledby="study-category-summary-title">
           <h3 id="study-category-summary-title">분류별 진행 상태</h3>
-          <div className="levelgrid study-overview-level-grid" role="group" aria-label="상세 통계를 볼 등급">
-            <SelectionButtons items={levelChoices} selected={selected} onSelect={setSelected}
-              variant="level" dataAttribute="data-overview-level" />
-          </div>
           <p className="small muted">오답노트 비율은 분류 전체 문항 수를 기준으로 계산해요.</p>
           <table className="study-overview-table">
             <thead><tr><th scope="col">분류</th><th scope="col">진도</th><th scope="col">오답 노트</th></tr></thead>
@@ -133,7 +112,7 @@ export default function StudyOverview({ profile, busy, historyKey, requests, onR
                 {labels[category.part]}{category.isWeak && <span className="study-weak-badge">약점</span>}
                 <span className="small muted study-cycle">{category.cycle}회차</span>
               </th>
-              <td><ProgressValue {...category} label={`${selected} ${labels[category.part]} 진도`} /></td>
+              <td><ProgressValue {...category} label={`${current.level} ${labels[category.part]} 진도`} /></td>
               <td>
                 {count(category.mistakes)}
                 <span className="small muted study-cycle">{(category.mistakes / category.total * 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%</span>

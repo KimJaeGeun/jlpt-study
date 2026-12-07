@@ -34,7 +34,7 @@
 2. 게시할 운영 및 개발 파일을 준비하고 각 브랜치의 SHA를 `release.txt`에 기록한다.
 3. 공개 환경값에서 임시 Wrangler 설정을 만들고 Worker 번들과 로컬 D1 마이그레이션을 검증한다.
 4. 실제 계정의 Workers 서브도메인, 대상 D1의 이름·ID 및 기존 스키마를 확인한다. D1 Time Travel 복구 북마크를 기록한 뒤 미적용 마이그레이션을 실행하고 적용된 스키마를 다시 확인한다. 기존 테이블 정의가 호환 기준과 다르면 멈춘다. 이 검사는 공백과 대소문자 등 표기 차이를 일부 정규화한 SQL 정의를 비교하므로 정의를 다르게 작성한 기존 DB는 검토가 필요하다. [D1 마이그레이션](https://developers.cloudflare.com/workers/wrangler/commands/d1/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
-5. Worker를 배포한 뒤 `DB` 바인딩과 학습 기록·건의게시판 API의 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
+5. Worker를 배포한 뒤 `DB` 바인딩과 학습 기록·건의게시판·어휘공부 API의 CORS preflight, 미인증 응답 및 비허용 Origin 차단을 확인한다. 이 검증에 성공하면 Pages를 게시한다.
 6. 대상 Worker 응답과 두 Pages 경로의 정적 파일·문제은행 출처·게시 커밋을 확인한다. 운영 통합 검증 시 별도 테스트 계정으로 가입·재로그인, 두 계정의 기록 분리, 100→101번째 문제 전환과 보기 해설을 확인한다.
 
 원격 변경 단계가 실패하면 이후 단계는 중단된다. Worker 또는 DB가 먼저 변경된 경우 Actions 로그와 실제 버전을 확인한다. Worker 복구는 Cloudflare Deployments에서 이전 정상 버전을 선택한다. Pages 복구는 검증된 커밋으로 되돌린 뒤 워크플로를 실행한다. D1 복원은 복구 북마크 이후 기록에 영향을 주므로 데이터 보존 범위를 확인한 별도 작업으로 처리한다.
@@ -45,7 +45,7 @@
 
 `0005_study_daily.sql`은 계정별 날짜 집계를 추가하고, 기존 학습 상태에 남아 있는 날짜와 풀이 수를 이관한다. 날짜별 정답을 확인할 수 없는 기존 기록은 미기록으로 표시한다. 채점과 날짜별 집계는 같은 revision을 확인하는 D1 트랜잭션에서 저장하며, 학습현황은 `GET /api/progress/daily`에서 30일씩 조회한다. 풀이 기록 초기화에는 해당 계정의 날짜별 기록도 포함된다.
 
-`0006_vocabulary.sql`과 `0007_seed_vocabulary.sql`은 별도 어휘 마스터와 계정별 기록 테이블을 추가한다. `npm run dev`에서 로컬 시드를 적용한다. 어휘공부 배포 전에 `python3 scripts/vocabulary_data.py audit --strict`로 목표 수량을 확인한다. 현재 등록 및 검증 현황은 [어휘공부 문서](VOCABULARY.md)에 기록했다. 운영 D1 적용과 배포는 별도 승인 후 기존 배포 절차를 따른다. 배포 후 대상 Pages 경로의 `#vocabulary`와 `vocabulary-notice.txt`, 대상 Worker의 `/api/vocabulary/summary`, 테스트 계정 두 개의 어휘 학습 기록을 확인한다.
+`0006_vocabulary.sql`은 어휘 마스터와 계정별 기록 테이블을 추가한다. `0007_seed_vocabulary.sql`은 초기 어휘를, `0008_vocabulary_ko_reviewed.sql`은 한국어 뜻을 대조한 추가 어휘를 등록한다. `npm run dev`에서 로컬 시드를 적용한다. 어휘공부 배포 전에 `python3 scripts/vocabulary_data.py audit --strict`로 목표 수량을 확인한다. 현재 등록 및 검증 현황은 [어휘공부 문서](VOCABULARY.md)에 기록했다. 운영 D1 적용과 배포는 별도 승인 후 기존 배포 절차를 따른다. 배포 후 대상 Pages 경로의 `#vocabulary`와 `vocabulary-notice.txt`, 대상 Worker의 `/api/vocabulary/summary`, 테스트 계정 두 개의 어휘 학습 기록을 확인한다.
 
 ## 로컬 검증
 

@@ -1,6 +1,6 @@
 import { All, Controller, Inject, Req, Res } from "@nestjs/common";
 import type { Request, Response as ExpressResponse } from "express";
-import { json } from "../../common/http/response";
+import { json, sendResponse } from "../../common/http/response";
 import { AuthService } from "../auth/auth.service";
 import { InvalidSuggestion, readSuggestion } from "./suggestions.dto";
 import { SuggestionsService } from "./suggestions.service";
@@ -27,8 +27,7 @@ export class SuggestionsController {
         result = json({ error: "건의게시판 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요." }, 503);
       }
     }
-    result.headers.forEach((value, name) => response.setHeader(name, value));
-    response.status(result.status).end(Buffer.from(await result.arrayBuffer()));
+    await sendResponse(response, result);
   }
 
   private async getResult(request: Request) {
