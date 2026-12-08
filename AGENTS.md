@@ -13,6 +13,7 @@
 
 ## 작업 절차
 
+- 새 개발 브랜치는 `feature/<접두어>-<작업명>`으로 만든다. 신규 기능은 `add`, 기존 동작의 수정·삭제는 `modify`, 버그·이슈 해소는 `fix`를 사용한다. 예시는 `feature/add-listening`, `feature/modify-branch-policy`, `feature/fix-login`이다.
 - PR은 [제목·본문 규격](STANDARDS.md#템플릿-기반-pr-생성)과 [PR 템플릿](.github/pull_request_template.md)을 따른다. 제목은 `[TYPE][SCOPE] 한글 변경 요약` 형식으로 80자 이내에 작성한다. 주요 변경 사항에 요구사항 ID와 완료 조건을 기록하고, 검증 결과에 실행 근거와 미실행 사유를 기록한다.
 - 최초 요청과 diff를 대조한 뒤 같은 작업·대상 브랜치의 열린 PR을 갱신한다. 사용자 요청 단계까지 진행하고 최신 커밋의 검사 결과와 PR 상태를 보고한다.
 
@@ -77,3 +78,4 @@
 - 자동 배포의 순서는 의존성 설치·테스트·한국어 해설 엄격 감사·프런트엔드 및 API 빌드 → D1 대상·스키마·복구 북마크 확인 → 미적용 마이그레이션 → Worker 배포·바인딩·API 확인 → Pages 게시 → 운영 URL과 게시 SHA 확인이다. 실패 시 이후 단계는 중단한다.
 - 각 환경의 Cloudflare 토큰은 해당 브랜치만 사용할 수 있는 GitHub Environment Secret으로 공급한다. 계정·D1·Worker 이름·URL·Pages Origin은 GitHub Actions Variables에서 읽는다. 번들 빌드 기반 개발 화면은 개발 Worker와 별도 D1을 사용하며, 레거시 정적 `dev`의 게시 방식도 지원한다.
 - 워크플로·배포 설정 변경 후에는 로컬 빌드, 배포 스크립트의 `--dry-run`, main/dev 이벤트와 조건을 확인한다. 실제 배포 후에는 커밋 SHA, Actions 실행 링크, Worker·Pages 주소, D1 보존 근거와 운영 통합 확인 결과를 기록한다. 최초 설정과 장애 복구 절차는 [DEPLOY.md](DEPLOY.md)를 따른다.
+- `dev` 병합과 배포 검증이 완료되면 로컬 `dev`를 체크아웃하고 최신 `origin/dev`를 fast-forward로 반영한다. 해당 PR의 로컬·원격 `feature/` 작업 브랜치는 [배포 후 정리 절차](DEPLOY.md#dev-배포-후-브랜치-정리)에 따라 삭제한다.
