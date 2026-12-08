@@ -24,7 +24,7 @@
 
 ## 배포 실행과 확인
 
-사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 지정한 브랜치 대상 PR을 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호> main` 또는 `npm run release -- <PR 번호> dev`를 실행하면 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 해당 환경 배포 완료까지 확인한다. 환경 인자를 생략하면 `main`을 사용한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
+사용자의 배포 요청 후 검토한 변경을 작업 브랜치로 푸시하고 지정한 브랜치 대상 PR을 [v0.2 제목·본문 규격](STANDARDS.md#템플릿-기반-pr-생성)에 따라 생성하거나 갱신한다. GitHub CLI의 쓰기 권한이 연결된 환경에서 `npm run release -- <PR 번호> main` 또는 `npm run release -- <PR 번호> dev`를 실행하면 PR 형식 검사를 포함한 **Release checks**를 기다린 뒤 검사받은 PR 커밋을 병합하고 해당 환경 배포 완료까지 확인한다. 환경 인자를 생략하면 `main`을 사용한다. 같은 명령을 이미 병합한 PR에 실행하면 배포 상태와 게시 커밋을 다시 확인한다. GitHub의 `main` 규칙은 PR과 필수 검사를 요구한다.
 
 대상 환경을 지정해 작업을 요청하면 합의한 범위에서 검사·병합·배포를 이어서 진행한다. `main`과 `dev`에 반영된 각각의 커밋은 같은 **Deploy JLPT PASS** 워크플로를 실행한다. 수동 재배포는 **Actions → Deploy JLPT PASS → Run workflow**에서 해당 브랜치를 선택한다.
 
