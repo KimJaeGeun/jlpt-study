@@ -385,12 +385,11 @@ function submitAnswer(state, question) {
   const isCorrect = current.selected === question.c;
   const streak = current.lastStudyDay === current.day ? current.streak :
     (current.lastStudyDay === previousDay(current.day) ? current.streak + 1 : 1);
+  const answerKey = question.listening ? "listeningAnswers" : "writtenAnswers";
   const exam = current.view === "exam" ? {
     ...current.exam,
     correct: current.exam.correct + Number(isCorrect),
-    ...(question.listening && { listeningAnswers: {
-      ...current.exam.listeningAnswers, [question.id]: { selected: current.selected, order: current.order },
-    } }),
+    [answerKey]: { ...current.exam[answerKey], [question.id]: { selected: current.selected, order: current.order } },
   } : current.exam;
   let batches = current.batches;
   if (parts.includes(current.view)) {

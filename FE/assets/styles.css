@@ -210,4 +210,8 @@ a.tab:hover { border-color: var(--blue); }
 .listening-feedback details { margin-block: .6rem; }
 .listening-feedback small { display: block; }
 .listening-feedback li + li { margin-top: .4rem; }
-.listening-results { margin-block: .75rem; text-align: start; }
+.exam-complete { padding-block: 1rem; }
+.exam-results { text-align: start; color: var(--ink); }
+.exam-results section { margin-block: 1rem; }
+.exam-results details { margin-block: .5rem; }
+.exam-results summary { cursor: pointer; }

@@ -68,6 +68,9 @@ function ListeningFeedback({ question, selected, order }) {
   const correct = selected === question.c;
   return <div className="explain listening-feedback">
     <strong>{correct ? "정답입니다." : `정답은 ${order.indexOf(question.c) + 1}번입니다.`}</strong>
+    <h4>정답의 근거</h4>
+    {listening.feedback.evidence.map((quote, index) => <p key={index} lang="ja">「{quote}」</p>)}
+    <p>{listening.feedback.reason}</p>
     <details>
       <summary>일본어 스크립트와 영어 번역</summary>
       {listening.scene && <p lang="ja">{listening.scene}</p>}

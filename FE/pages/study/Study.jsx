@@ -1,7 +1,7 @@
 import { Button, Panel, SelectionButtons, ValueList } from "../../components/common.jsx";
 import { labels, questionsById } from "../../data/question-bank/bank.js";
 import { batchInfo, onCurrentDay, questionForProfile, studySummary } from "../../domain/study/model.js";
-import { ListeningFeedback } from "./Listening.jsx";
+import { ExamResults } from "./ExamResults.jsx";
 import { Question } from "./Question.jsx";
 
 const studyTabs = [
@@ -42,18 +42,9 @@ export function Study({ profile, busy, onPosition, onSelect, onAnswer, onOvervie
         {batch && completed === total && <p className="batch-complete" role="status">{size}문제 묶음 완료!</p>}
         <div id="quiz">
           {question ? <Question profile={current} question={question} busy={busy} onPosition={onPosition} onSelect={onSelect} onAnswer={onAnswer} /> :
-            <div className="empty">{view === "exam" ? <>
+            <div className={view === "exam" ? "exam-complete" : "empty"}>{view === "exam" ? <>
               시험 비율 연습 완료 · {exam?.correct || 0} / {total} 정답<br />
-              {exam?.listeningAnswers && <details className="listening-results">
-                <summary>청해 답안 및 해설</summary>
-                {exam.questions.filter(id => exam.listeningAnswers[id] && questionsById.get(id)?.listening).map((id, index) => {
-                  const { selected, order } = exam.listeningAnswers[id];
-                  return <section key={id}>
-                    <h3>청해 {index + 1}번</h3>
-                    <ListeningFeedback question={questionsById.get(id)} selected={selected} order={order} />
-                  </section>;
-                })}
-              </details>}
+              {exam && <ExamResults profile={current} />}
               <Button variant="secondary" id="restartExam" onClick={() => onPosition("exam", level, "restart")}>새 시험 시작</Button>
             </> : "이 등급에서 복습할 오답이 없어요."}</div>}
         </div>

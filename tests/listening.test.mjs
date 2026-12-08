@@ -156,3 +156,36 @@ test("each new mixed exam includes the listening quota and keeps recording group
     }
   }
 });
+
+test("all listening reasons reference Japanese material from the corresponding question", () => {
+  const normalize = value => value.replace(/[\s。、！？「」『』・…,.!?]/g, "");
+  for (const question of Object.values(bank.listening).flat()) {
+    const { feedback, lines, scene } = question.listening;
+    const material = [scene, ...lines.map(([, line]) => line), question.listening.question, ...question.a].map(normalize);
+    assert.match(feedback.reason, /[가-힣]/, question.id);
+    assert.ok(feedback.evidence.length > 0, question.id);
+    for (const quote of feedback.evidence) {
+      assert.ok(material.some(value => value.includes(normalize(quote))), question.id);
+    }
+  }
+});
+
+test("mixed exam restores all four section scores and the choices actually shown", () => {
+  let profile = changePosition(restoreProfile(null), "exam", "N3");
+  let expectedCorrect = 0;
+  const shown = new Map();
+  while (profile.questionId) {
+    const question = questionsById.get(profile.questionId);
+    const selected = profile.exam.position % 2 ? question.c : profile.order.find(index => index !== question.c);
+    shown.set(question.id, { selected, order: [...profile.order] });
+    expectedCorrect += Number(selected === question.c);
+    profile = changePosition(submitAnswer({ ...profile, selected }, question));
+  }
+  const { exam } = restoreProfile(clone(profile));
+  assert.equal(exam.correct, expectedCorrect);
+  for (const [id, answer] of shown) {
+    const record = questionsById.get(id).listening ? exam.listeningAnswers : exam.writtenAnswers;
+    assert.deepEqual(record[id], answer);
+  }
+  assert.equal(Object.keys(exam.writtenAnswers).length + Object.keys(exam.listeningAnswers).length, exam.questions.length);
+});

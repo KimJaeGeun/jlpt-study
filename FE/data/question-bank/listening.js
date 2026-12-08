@@ -15,7 +15,7 @@ const listeningQuotas = {
   N5: { kadai: 7, point: 6, hatsuwa: 5, sokuji: 6 },
 };
 
-function listeningEntries(recordings, sourceRevision) {
+function listeningEntries(recordings, sourceRevision, feedback) {
   const media = `https://raw.githubusercontent.com/Ralphbupt/japanese-grammar/${sourceRevision}/`;
   const image = file => `${media}images/choukai/${file}`;
 
@@ -27,6 +27,7 @@ function listeningEntries(recordings, sourceRevision) {
       ...item,
       groupSize: questions.length,
       position,
+      feedback: feedback[`${recording.sourceId}:${position}`],
       audio: `${media}audio/choukai/${recording.audio}`,
       picture: recording.picture && { ...recording.picture, url: image(recording.picture.file) },
       optionImages: recording.optionImages?.map(image),
