@@ -94,12 +94,12 @@ const introductory = ["N5", "N4", "N3"];
 let loading;
 
 export function loadQuestionBank() {
-  return loading ??= Promise.all([import("./bank-data.js"), import("./listening-data.js")]).then(([
-    { supplementalBank }, { listeningData, sourceRevision },
+  return loading ??= Promise.all([import("./bank-data.js"), import("./listening-data.js"), import("./listening-feedback.js")]).then(([
+    { supplementalBank }, { listeningData, sourceRevision }, { listeningFeedback },
   ]) => {
     for (const [type, groups] of Object.entries(bank)) {
       for (const [level, original] of Object.entries(groups)) {
-        const entries = type === "listening" ? listeningEntries(listeningData[level], sourceRevision) :
+        const entries = type === "listening" ? listeningEntries(listeningData[level], sourceRevision, listeningFeedback) :
           [...original, ...supplementalBank[type][level]];
         groups[level] = entries.map((entry, index) => {
           const question = { ...entry, type, level, index, id: [level, type, index].join(":"),

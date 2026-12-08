@@ -20,7 +20,7 @@ function Japanese({ text = "", level }) {
     : <u key={index} className="question-target">{renderRuby(part.slice(2, -2))}</u>);
 }
 
-export function Question({ profile, question, busy, onPosition, onSelect, onAnswer }) {
+export function Question({ profile, question, busy, review = false, onPosition, onSelect, onAnswer }) {
   const { view, level, checked, selected, exam, order } = profile;
   const submit = useRef(null);
   const focusSubmit = useRef(false);
@@ -37,7 +37,7 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
   const showReading = vocabulary && question.r && introductory.includes(level) && (!testsTarget || checked);
   const prompt = questionPrompt(question, view);
   const listening = question.listening;
-  const listeningExam = Boolean(listening && view === "exam");
+  const listeningExam = Boolean(listening && view === "exam" && !review);
   const presentation = listening && (listening.optionImages ? " choices-images" : listening.spoken ? " choices-spoken" : "");
   const { batch, size, sets } = batchInfo(profile);
   const finalInBatch = batch?.done === size;
@@ -53,7 +53,7 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
         {prompt.japaneseQuestion && <div lang="ja"><Japanese text={prompt.japaneseQuestion} level={level} /></div>}
       </div>
     </>}
-    <Form busy={busy} onSubmit={() => onAnswer(question)}>
+    <Form busy={busy} onSubmit={() => onAnswer?.(question)}>
       <div className={`choices${presentation || ""}`}>{order.map((index, position) => {
         const reveal = checked && !listeningExam;
         const status = reveal && index === question.c ? "correct" :
@@ -83,10 +83,10 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
           return <li key={index}><span className="meaning-label">{position + 1}.</span><div><Japanese text={question.a[index]} level={level} /> · {meaning ? <>{meaning.text}{meaning.status !== "ko" && <> <span className="meaning-unverified">(한국어 뜻 보완 필요)</span> <a href={`https://jisho.org/search/${encodeURIComponent(word)}`} target="_blank" rel="noreferrer">사전 확인</a></>}</> : <> <span className="meaning-unverified">뜻 미등록</span> <a href={`https://jisho.org/search/${encodeURIComponent(word)}`} target="_blank" rel="noreferrer">사전 확인</a></>}</div></li>;
         })}</ul>
       </div>}
-      <div className="actions">{checked ? <>
+      {!review && <div className="actions">{checked ? <>
         {view !== "exam" && <Button variant="secondary" id="again" onClick={() => onPosition(view, level, "retry")}>다시 풀기</Button>}
         <Button id="next" onClick={() => onPosition()}>{finalInExam ? "결과 보기" : finalInBatch ? (listening ? (batch.set + 1 === sets ? "다음 회차" : "다음 묶음") : "다음 100문제 묶음") : "다음 문제"}</Button>
-      </> : <Button id="submit" type="submit" ref={submit} disabled={selected < 0}>{listeningExam ? "답안 제출" : "정답 확인"}</Button>}</div>
+      </> : <Button id="submit" type="submit" ref={submit} disabled={selected < 0}>{listeningExam ? "답안 제출" : "정답 확인"}</Button>}</div>}
     </Form>
   </>;
 }
