@@ -207,18 +207,34 @@ function prepareBatch(profile, advance = false) {
   profile.batches = { ...profile.batches, [key]: batch };
   return batch;
 }
-function setBatchQuestion(profile, advance = false) {
-  const batch = prepareBatch(profile, advance);
-  const index = batch.sequence[batch.set * BATCH_SIZE + Math.min(batch.done, batchInfo(profile).size - 1)];
+function drawRemainingListening(batch, questions, size) {
+  const start = batch.set * BATCH_SIZE + batch.done;
+  const end = batch.set * BATCH_SIZE + size;
+  if (questions[batch.sequence[start]].listening.position > 0) return batch;
+
+  const groups = listeningGroups(batch.sequence.slice(start, end).map(index => questions[index]));
+  if (groups.length < 2) return batch;
+
+  const [picked] = groups.splice(Math.floor(Math.random() * groups.length), 1);
+  const remaining = [picked, ...groups].flatMap(items => items.map(question => question.index));
+  return { ...batch, sequence: [...batch.sequence.slice(0, start), ...remaining, ...batch.sequence.slice(end)] };
+}
+
+function setBatchQuestion(profile, advance = false, randomize = false) {
+  let batch = prepareBatch(profile, advance);
+  const { size } = batchInfo(profile);
+  if (randomize) {
+    batch = drawRemainingListening(batch, bank.listening[profile.level], size);
+    profile.batches = { ...profile.batches, [profile.level + ":listening"]: batch };
+  }
+  const index = batch.sequence[batch.set * BATCH_SIZE + Math.min(batch.done, size - 1)];
   setQuestion(profile, bank[profile.view][profile.level][index]);
 }
 
 function choiceOrder(question, requiredChoice = -1) {
   if (!question) return [];
   const indices = question.a.map((_, index) => index);
-  if (question.listening?.spoken || question.listening?.optionImages || question.listening?.groupSize > 1) {
-    return indices;
-  }
+  if (question.listening) return indices;
   const distractors = shuffled(indices.filter(index => index !== question.c));
   if (requiredChoice !== -1 && requiredChoice !== question.c) {
     return shuffled([question.c, requiredChoice, ...distractors.filter(index => index !== requiredChoice).slice(0, 2)]);
@@ -295,7 +311,7 @@ function restoreProfile(saved) {
     const choiceCount = Math.min(4, question.a.length);
     const validOrder = Array.isArray(profile.order) && profile.order.length === choiceCount &&
       new Set(profile.order).size === choiceCount && profile.order.includes(question.c) &&
-      (!(question.listening?.spoken || question.listening?.optionImages || question.listening?.groupSize > 1) ||
+      (!question.listening || profile.checked ||
         profile.order.every((index, position) => index === position)) &&
       profile.order.every(index => Number.isInteger(index) && index >= 0 && index < question.a.length);
     if (profile.selected >= question.a.length) profile.selected = -1;
@@ -358,7 +374,7 @@ function changePosition(state, view = state.view, level = state.level, action = 
     const available = pool.length > 1 ? pool.filter(question => question.id !== previous?.id) : pool;
     setQuestion(next, shuffled(available)[0], 0);
   } else {
-    setBatchQuestion(next, true);
+    setBatchQuestion(next, true, view === "listening" && level !== state.level);
   }
   return next;
 }
