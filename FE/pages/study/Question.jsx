@@ -3,6 +3,7 @@ import { Button, Form } from "../../components/common.jsx";
 import { introductory } from "../../data/question-bank/bank.js";
 import { choiceMeaningInfo, plain } from "../../domain/study/meanings.js";
 import { batchInfo } from "../../domain/study/model.js";
+import { ListeningFeedback, ListeningPrompt } from "./Listening.jsx";
 import { questionPrompt } from "../../domain/study/question-prompt.js";
 
 function Japanese({ text = "", level }) {
@@ -35,21 +36,28 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
   const testsTarget = question.readingTest || question.orthographyTest || question.kind === "문맥 어휘";
   const showReading = vocabulary && question.r && introductory.includes(level) && (!testsTarget || checked);
   const prompt = questionPrompt(question, view);
-  const finalInBatch = batchInfo(profile).batch?.done === 100;
+  const listening = question.listening;
+  const listeningExam = Boolean(listening && view === "exam");
+  const presentation = listening && (listening.optionImages ? " choices-images" : listening.spoken ? " choices-spoken" : "");
+  const { batch, size, sets } = batchInfo(profile);
+  const finalInBatch = batch?.done === size;
   const finalInExam = view === "exam" && exam.position === exam.questions.length - 1;
 
   return <>
-    <div className={headingClass} lang="ja"><Japanese text={heading} level={level} /></div>
-    {showReading && <div className="reading">{question.r}</div>}
-    <div className="question">
-      {prompt.language === "ko" ? <div lang="ko">{prompt.text}</div>
-        : <div lang="ja"><Japanese text={prompt.text} level={level} /></div>}
-      {prompt.japaneseQuestion && <div lang="ja"><Japanese text={prompt.japaneseQuestion} level={level} /></div>}
-    </div>
+    {listening ? <ListeningPrompt question={question} exam={listeningExam} /> : <>
+      <div className={headingClass} lang="ja"><Japanese text={heading} level={level} /></div>
+      {showReading && <div className="reading">{question.r}</div>}
+      <div className="question">
+        {prompt.language === "ko" ? <div lang="ko">{prompt.text}</div>
+          : <div lang="ja"><Japanese text={prompt.text} level={level} /></div>}
+        {prompt.japaneseQuestion && <div lang="ja"><Japanese text={prompt.japaneseQuestion} level={level} /></div>}
+      </div>
+    </>}
     <Form busy={busy} onSubmit={() => onAnswer(question)}>
-      <div className="choices">{order.map((index, position) => {
-        const status = checked && index === question.c ? "correct" :
-          checked && selected === index ? "wrong" : selected === index ? "selected" : "";
+      <div className={`choices${presentation || ""}`}>{order.map((index, position) => {
+        const reveal = checked && !listeningExam;
+        const status = reveal && index === question.c ? "correct" :
+          reveal && selected === index ? "wrong" : selected === index ? "selected" : "";
         return <Button key={index} variant={`choice ${status}`.trim()} data-choice={index}
           aria-pressed={selected === index} disabled={checked} onClick={() => {
             if (busy) return;
@@ -59,10 +67,13 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
               onSelect(index);
             }
           }}>
-          <span className="num">{position + 1}</span><Japanese text={question.a[index]} level={level} />
+          <span className="num">{position + 1}</span>
+          {listening?.optionImages ? <img src={listening.optionImages[index]} alt={question.a[index]} lang="ja" /> :
+            (!listening?.spoken || reveal) && <span lang={listening ? "ja" : undefined}><Japanese text={question.a[index]} level={level} /></span>}
         </Button>;
       })}</div>
-      {checked && <div className="explain" role="status">
+      {checked && listening && !listeningExam && <ListeningFeedback question={question} selected={selected} order={order} />}
+      {checked && !listening && <div className="explain" role="status">
         <strong>{selected === question.c ? "정답입니다." : <>정답 · <Japanese text={question.a[question.c]} level={level} /></>}</strong>
         <br /><Japanese text={question.e} level={level} />
         <h4>선택지 뜻 / 표현 해설</h4>
@@ -74,8 +85,8 @@ export function Question({ profile, question, busy, onPosition, onSelect, onAnsw
       </div>}
       <div className="actions">{checked ? <>
         {view !== "exam" && <Button variant="secondary" id="again" onClick={() => onPosition(view, level, "retry")}>다시 풀기</Button>}
-        <Button id="next" onClick={() => onPosition()}>{finalInExam ? "결과 보기" : finalInBatch ? "다음 100문제 묶음" : "다음 문제"}</Button>
-      </> : <Button id="submit" type="submit" ref={submit} disabled={selected < 0}>정답 확인</Button>}</div>
+        <Button id="next" onClick={() => onPosition()}>{finalInExam ? "결과 보기" : finalInBatch ? (listening ? (batch.set + 1 === sets ? "다음 회차" : "다음 묶음") : "다음 100문제 묶음") : "다음 문제"}</Button>
+      </> : <Button id="submit" type="submit" ref={submit} disabled={selected < 0}>{listeningExam ? "답안 제출" : "정답 확인"}</Button>}</div>
     </Form>
   </>;
 }
