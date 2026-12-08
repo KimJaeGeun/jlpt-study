@@ -57,10 +57,7 @@ test("listening preserves group order, records mistakes and advances through a p
   for (let index = 0; index < questionCounts[level]; index++) {
     const question = questionsById.get(profile.questionId);
     assert.equal(question.index, sequence[index]);
-    assert.equal(profile.order.length, question.a.length);
-    if (question.listening.spoken || question.listening.groupSize > 1) {
-      assert.deepEqual(profile.order, [...question.a.keys()]);
-    }
+    assert.deepEqual(profile.order, [...question.a.keys()]);
     seen.add(question.id);
     const selected = index === 0 ? profile.order.find(i => i !== question.c) : question.c;
     profile = submitAnswer({ ...profile, selected }, question);
@@ -70,6 +67,7 @@ test("listening preserves group order, records mistakes and advances through a p
       assert.equal(reviewPool(restored)[0].id, question.id);
       const review = changePosition(restored, "wrong", level);
       assert.equal(review.questionId, question.id);
+      assert.deepEqual(review.order, [...question.a.keys()]);
       assert.equal(reviewPool(submitAnswer({ ...review, selected: question.c }, question)).length, 0);
     }
     profile = changePosition(restoreProfile(clone(profile)));
@@ -77,6 +75,56 @@ test("listening preserves group order, records mistakes and advances through a p
   assert.equal(seen.size, questionCounts[level]);
   assert.equal(batchInfo(profile).batch.cycle, 2);
   assert.equal(batchInfo(profile).size, 100);
+});
+
+test("changing listening level draws from the current batch's unanswered questions", context => {
+  let random = 0.75;
+  context.mock.method(Math, "random", () => random);
+  const sequence = [...bank.listening.N5.keys()];
+  const original = changePosition(restoreProfile(null), "listening", "N3");
+  original.batches["N5:listening"] = { sequence, cycle: 1, set: 0, done: 4 };
+
+  let current = changePosition(original, "listening", "N5");
+  assert.equal(current.questionId, "N5:listening:76");
+  const first = questionsById.get(current.questionId);
+  current = submitAnswer({ ...current, selected: first.c }, first);
+  current = changePosition(current, "listening", "N3");
+  random = 0.25;
+  current = changePosition(current, "listening", "N5");
+
+  assert.equal(current.questionId, "N5:listening:27");
+  assert.equal(batchInfo(current).batch.done, 5);
+  assert.deepEqual(batchInfo(current).batch.sequence.slice(0, 5), [0, 1, 2, 3, 76]);
+  assert.deepEqual(batchInfo(current).batch.sequence.slice(100), sequence.slice(100));
+  assert.equal(new Set(batchInfo(current).batch.sequence).size, sequence.length);
+  assert.ok(isSaveProgress({ state: current, revision: 1, activity: "position" }));
+  assert.equal(restoreProfile(clone(current)).questionId, current.questionId);
+});
+
+test("returning to a listening level finishes a recording already in progress", () => {
+  const questions = bank.listening.N1;
+  const first = questions.find(question => question.listening.groupSize > 1);
+  const sequence = [first.index, first.index + 1, ...questions.map(question => question.index)
+    .filter(index => index !== first.index && index !== first.index + 1)];
+  const initial = restoreProfile({ level: "N1", view: "listening", tab: "listening",
+    batches: { "N1:listening": { sequence, cycle: 1, set: 0, done: 0 } } });
+  const answered = submitAnswer({ ...initial, selected: first.c }, first);
+  const otherLevel = changePosition(answered, "listening", "N2");
+  const returned = changePosition(otherLevel, "listening", "N1");
+
+  assert.equal(returned.questionId, questions[first.index + 1].id);
+  assert.deepEqual(batchInfo(returned).batch.sequence, sequence);
+});
+
+test("restoring or retrying listening uses source choice order for unanswered attempts", () => {
+  const question = bank.listening.N5.find(item => !item.listening.spoken && !item.listening.optionImages);
+  const order = [...question.a.keys()].reverse();
+  const exam = changePosition(restoreProfile(null), "exam", "N5");
+  const saved = { ...exam, questionId: question.id, order };
+  assert.deepEqual(restoreProfile(saved).order, [...question.a.keys()]);
+  const graded = restoreProfile({ ...saved, checked: true, selected: question.c });
+  assert.deepEqual(graded.order, order);
+  assert.deepEqual(changePosition(graded, "exam", "N5", "retry").order, [...question.a.keys()]);
 });
 
 test("each new mixed exam includes the listening quota and keeps recording groups contiguous", () => {
@@ -97,6 +145,7 @@ test("each new mixed exam includes the listening quota and keeps recording group
       profile = restoreProfile({ ...clone(profile), exam: { ...profile.exam, position },
         questionId: questions[position], idx: position, order: [] });
       for (const question of listening) {
+        assert.deepEqual(profile.order, [...question.a.keys()]);
         const selected = question.c;
         profile = submitAnswer({ ...profile, selected }, question);
         assert.equal(profile.exam.listeningAnswers[question.id].selected, selected);
